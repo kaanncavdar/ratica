@@ -302,9 +302,11 @@ SECTION_TITLE_WORDS = 12
 # mark of a note or a rule that opens a paragraph. The model drops it, so it is not sent and goes back in front of
 # the translation as it is, like a section number. So does the number of a game: "№ 3 Сицилианская защита (B90)"
 # came back "Defesa Siciliana (B90)". And that of an exercise, sometimes set against its text: "#13. Juega el negro",
-# "#6.Nuevamente" (95% of 3000 came back without it).
+# "#6.Nuevamente" (95% of 3000 came back without it), or "458. Juega el blanco.": not a year ("1972. Spassky…") nor
+# the day of a date ("3. November 1972"), which the model writes as its language does.
 NOTE_MARK = re.compile(r"^(?:(?:\((?:\d{1,3}|[A-Za-z]|[ivxlc]{1,6}|[IVXLC]{1,6})\.?\)[.:]?|(?:\d{1,3}|[a-z])\)"
-                       r"|[IVXLC]{1,6}\.|[№#] ?\d{1,4}[A-Z]?\.?)\s+|#\d{1,4}\.)(?=\S)")
+                       r"|[IVXLC]{1,6}\.|[№#] ?\d{1,4}[A-Z]?\.?)\s+|#\d{1,4}\.)(?=\S)"
+                       r"|^\d{1,3}\.\s+(?=[^\W\d_a-zà-öø-ÿ][^\W\d_]{2,}(?!\w|\.?\s+\d))")
 # The ECO code that closes the heading of a game: "Сицилианская защита (B90)" came back without it half the time.
 TRAILING_ECO = re.compile(r"\s*\([A-E]\d{2}\)$")
 

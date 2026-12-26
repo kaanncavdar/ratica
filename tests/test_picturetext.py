@@ -55,6 +55,22 @@ def test_a_title_drawn_as_a_picture_is_read_line_by_line(tmp_path, monkeypatch):
     assert [b.kind for b in book.blocks].index("picture") < [b.kind for b in book.blocks].index("paragraph")
 
 
+def test_a_cover_whose_title_is_read_is_not_said_to_be_a_scan(tmp_path, monkeypatch):
+    """The cover of "50 Mistakes" is a picture over the whole page: with its title read, the book, kept in its layout,
+    was said to be typeset anew."""
+    doc = pymupdf.open()
+    cover = doc.new_page(width=612, height=792)
+    cover.insert_image(cover.rect, stream=_title_picture(), keep_proportion=False)
+    doc.new_page(width=612, height=792).insert_textbox(pymupdf.Rect(72, 100, 540, 300), BODY, fontname="tiro", fontsize=11)
+    doc.save(tmp_path / "book.pdf")
+    title = Block("t", "picture", "Bishop against Knight", 1)
+    monkeypatch.setattr(picturetext, "find", lambda doc, blocks: [title, *blocks])
+    book = extract(tmp_path / "book.pdf")
+    assert book.scanned_pages == {1} and title in book.blocks
+    assert not book.scanned
+    assert not [w for w in book.warnings if "scan" in w]
+
+
 @needs_tesseract
 def test_a_picture_tesseract_failed_to_read_is_read_again_next_time(tmp_path, monkeypatch):
     """Tesseract stopped with an error on a picture (out of memory, say): the picture was kept as one with no text
