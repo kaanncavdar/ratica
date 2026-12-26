@@ -70,6 +70,13 @@ def test_a_change_of_prompt_is_tried_without_changing_ratica(books, tmp_path, ca
     assert "comes right after" not in asked["White wins pawn number 0 here"]  # the first of its book
 
 
+def test_a_new_translation_is_written_as_the_pairs_are(books, monkeypatch):
+    """The model keeps the moves as the book prints them: Ratica changes their letters after it, and joins the articles."""
+    monkeypatch.setattr(medir, "_translate", lambda text, *_: ("o plano de as brancas é 12.Ab5", "done", ""))
+    pair = medir.Pair("es", "el plan de las blancas es 12.Ab5", "", "", "", ())
+    assert medir.translate([pair], "http://127.0.0.1:1", 1) == ["o plano das brancas é 12.Bb5"]
+
+
 def test_the_translations_are_written_to_be_read(books, tmp_path, capsys):
     out = tmp_path / "out.csv"
     assert medir.main([str(books), "--pairs", "61", "--out", str(out)]) == 0

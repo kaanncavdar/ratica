@@ -39,7 +39,8 @@ from typing import NamedTuple
 from sacrebleu.metrics import CHRF
 
 from ratica import engine
-from ratica.notation import tokens
+from ratica.contractions import contract
+from ratica.notation import localise, tokens
 from ratica.pairs import read_reviewed
 from ratica.protect import book_players
 from ratica.queue import _translate
@@ -133,6 +134,11 @@ def _prompt_with(extra: str, previous: bool):
         engine._ask_model = ask
 
 
+def _as_a_pair(translation: str, source: str) -> str:
+    """What the model gave, as the pairs have it: articles joined and moves in letters (``pairs.collect``)."""
+    return " ".join(localise(contract(translation, "pt"), "letters", source, "pt").split())
+
+
 def translate(pairs: list[Pair], url: str, slots: int, extra: str = "", previous: bool = False) -> list[str]:
     """The pairs' originals translated now, each block as Ratica translates it, with the moves in letters."""
     translators = {source: engine.make_translator(url, source, "pt") for source in {p.source for p in pairs}}
@@ -141,7 +147,7 @@ def translate(pairs: list[Pair], url: str, slots: int, extra: str = "", previous
 
     def one(pair: Pair) -> str:
         _asking.before = pair.before
-        return " ".join(_translate(pair.original, translators[pair.source], players[id(pair.book)])[0].split())
+        return _as_a_pair(_translate(pair.original, translators[pair.source], players[id(pair.book)])[0], pair.source)
 
     with _prompt_with(" ".join(extra.split()), previous), ThreadPoolExecutor(slots) as pool:
         return list(pool.map(one, pairs))

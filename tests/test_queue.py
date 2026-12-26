@@ -333,7 +333,8 @@ def test_a_label_that_opens_the_text_is_not_dropped(tmp_path, src, expected, sen
     assert store.translations()["b0"] == expected
 
 
-@pytest.mark.parametrize("mark", ["(b). ", "(a): ", "№ 3 ", "(1) ", "(ii.) ", "(c) ", "a) ", "VIII. ", "I. "])
+@pytest.mark.parametrize("mark", ["(b). ", "(a): ", "№ 3 ", "(1) ", "(ii.) ", "(c) ", "a) ", "VIII. ", "I. ",
+                                  "#13. ", "#6.", "#1A ", "#7 "])
 def test_the_mark_that_opens_a_note_is_not_sent_and_comes_back(tmp_path, mark):
     """Philidor's "(b). When you find your game…": the model dropped the "(b)." of 202 notes in 240."""
     seen = []
