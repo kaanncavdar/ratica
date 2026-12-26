@@ -2188,7 +2188,8 @@ def _title(doc, blocks: list[Block], path: Path) -> str:
 
 
 def _scan_warnings(blocks: list[Block], scans) -> list[str]:
-    layered = _layered(blocks, scans)
+    # A title read in the picture of a cover does not make its page a scan to typeset anew (``Book.scanned``).
+    layered = _layered([b for b in blocks if b.kind != "picture"], scans)
     out = []
     if layered:
         out.append(f"{len(layered)} pages are scans with an OCR text layer: the translation is typeset "
