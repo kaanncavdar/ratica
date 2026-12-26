@@ -347,6 +347,27 @@ def test_the_mark_that_opens_a_note_is_not_sent_and_comes_back(tmp_path, mark):
     assert store.translations()["b0"] == mark + "Quando você encontrar sua partida."
 
 
+@pytest.mark.parametrize("mark, text", [
+    ("458. ", "Juega el blanco."),
+    ("5. ", "Los peones doblados son dos o más peones de un mismo bando en una columna determinada del tablero."),
+])
+def test_the_number_of_an_exercise_or_of_a_long_rule_is_not_sent_and_comes_back(tmp_path, mark, text):
+    """"458. Juega el blanco." came back "As brancas jogam.": 44 of 601 such numbers were lost."""
+    seen = []
+    store = JobStore(tmp_path / "job.sqlite")
+    translate_book(make_book(mark + text), store, lambda sent: seen.append(sent) or sent.upper())
+    assert seen == [text]
+    assert store.translations()["b0"] == mark + text.upper()
+
+
+@pytest.mark.parametrize("src", ["3. November 1972 in Reykjavik, where the match of the century between Fischer and Spassky had ended.", "8. mit dem Bauern auf der Linie.", "1972. Spassky lost."])
+def test_the_number_of_a_date_or_of_a_sentence_going_on_is_sent_with_it(tmp_path, src):
+    seen = []
+    store = JobStore(tmp_path / "job.sqlite")
+    translate_book(make_book(src), store, lambda text: seen.append(text) or text.upper())
+    assert seen == [src]
+
+
 @pytest.mark.parametrize("src, expected", [
     ("(a) 12.Nf3 The knight comes out.", "(a) 12.Nf3 O cavalo sai."),
     # Philidor's notes open with the moves they comment on, then the mark: the model dropped it as well.
