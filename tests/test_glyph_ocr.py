@@ -331,6 +331,14 @@ def test_glyphs_touching_in_a_row_are_cut_apart_as_deep_as_allowed():
     assert glyph_ocr._glyph_spans(ink, 0) == [(0, 56)]
 
 
+@pytest.mark.parametrize("rows", [1, 2, 5])
+def test_a_rule_taken_for_a_word_does_not_stop_the_reading(rows):
+    """Tesseract gives a thin line across the page as a word: a row high, its cut left a half with no ink."""
+    spans = glyph_ocr._glyph_spans(np.ones((rows, 5000), bool))
+    assert spans[0][0] == 0 and spans[-1][1] == 5000
+    assert all(a < b for a, b in spans)
+
+
 def test_a_wide_glyph_whose_pieces_do_not_read_is_read_whole():
     gray, hocr, layer = _page([("17.d400", ["1", "7", ".", "d", "4", "∞"])])  # "∞": wider than tall, one glyph
     fixed, changed = glyph_ocr.fix_figurines(layer, hocr, gray, FakeGlyphs())
