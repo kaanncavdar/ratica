@@ -66,6 +66,7 @@ LOOKS_LIKE_MOVE = re.compile(r"^(?:\d+\.+)?[^\sa-z]{0,2}[a-h]?x?[a-h][" + re.esc
 # Letters that are the same shape in both cases, told apart only by size, which a glyph drawn 32 x 32 has lost.
 CASELESS = "cosvwxz"
 COMMAS = ",;"  # what a small low blob is when the network says so, rather than a full stop
+LETTER_ROWS = 8  # a word less high than this, in pixels, holds no letters: a rule, a dash or dots
 JOINED = 1.3  # a glyph wider than this many times its height is two glyphs touching
 # How deep the runs of a word are cut, tried in turn until the word reads: as long as a piece is wide, once (a
 # cut through the thin arm of a "+" in "+–+" spoils it, where the pieces of ink are read apart), not at all (an
@@ -223,6 +224,9 @@ def _glyph_spans(ink: np.ndarray, depth: int | None = None) -> list[tuple[int, i
                 deeper = None if left is None else left - 1
                 return cut(a, at, deeper) + cut(at, b, deeper)
         return [(a, b)]
+
+    if len(ink) < LETTER_ROWS:  # a rule Tesseract took for a word: it has no glyphs to cut apart
+        return _runs(ink.any(axis=0))
 
     return [span for a, b in _runs(ink.any(axis=0)) for span in cut(a, b, depth)]
 
