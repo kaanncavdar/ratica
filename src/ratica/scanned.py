@@ -1,4 +1,5 @@
-"""Scanned books: pages that are a picture, with the text an OCR program read laid over it, invisible.
+"""Scanned books: pages that are a picture, with the text an OCR program read laid over it, invisible,
+or under it, in plain ink.
 
 Ratica does not read scans itself. A scanned chess book is first given a text layer by an OCR program —
 ChessVisionOFF (``cvoff-texto-pesquisavel livro.pdf --piso 0``), ocrmypdf, Acrobat… — and that PDF is
@@ -20,6 +21,7 @@ from . import pictures
 
 SCAN_COVER = 0.6  # a picture over this share of the page makes it a scanned page …
 INVISIBLE_SHARE = 0.9  # … when nearly all its text is invisible (or it has none)
+SLACK = (-2, -2, 2, 2)  # points: a line's box may stick out of the picture that covers it
 CHESSVISIONOFF = "ChessVisionOFF"  # the start of the producer of every PDF ChessVisionOFF writes
 CHESSVISIONOFF_DIAGRAMS = "chessvisionoff-diagramas.json"  # the file in the PDF with its diagram boxes
 RATICA_DIAGRAMS = "ratica-diagrams.json"  # the same, in the copy Ratica gives a text layer (see ``textocr``)
@@ -46,13 +48,33 @@ def picture_cover(page) -> float:
     return best
 
 
+def _cover(page) -> tuple[int, pymupdf.Rect]:
+    """The last opaque picture drawn over ``SCAN_COVER`` of the page: its place in the drawing order and its box;
+    (-1, an empty box) when there is none. What was drawn before it, inside the box, is not seen."""
+    drawn = [(n, r) for n, (kind, r) in enumerate(page.get_bboxlog()) if kind in ("fill-image", "fill-imgmask")]
+    pictures_drawn = page.get_image_info()
+    cover = (-1, pymupdf.Rect())
+    if len(drawn) != len(pictures_drawn):  # not told apart: none is known to be opaque
+        return cover
+    for (n, r), info in zip(drawn, pictures_drawn, strict=True):
+        if not info["has-mask"] and abs(pymupdf.Rect(r) & page.rect) >= SCAN_COVER * abs(page.rect):
+            cover = (n, pymupdf.Rect(r))
+    return cover
+
+
+def _unseen(span: dict, cover: tuple[int, pymupdf.Rect]) -> bool:
+    """The span is drawn invisible (text render mode 3), or in plain ink under the page's picture."""
+    return span.get("type") == 3 or (span["seqno"] < cover[0] and pymupdf.Rect(span["bbox"]) in cover[1] + SLACK)
+
+
 def invisible_share(page) -> float:
-    """The share of the page's characters drawn invisible (text render mode 3), 1.0 when it has none."""
+    """The share of the page's characters that are not seen, 1.0 when it has none."""
     total = invisible = 0
+    cover = _cover(page)
     for span in page.get_texttrace():
         n = len(span.get("chars", ()))
         total += n
-        invisible += n * (span.get("type") == 3)
+        invisible += n * _unseen(span, cover)
     return invisible / total if total else 1.0
 
 
