@@ -1313,17 +1313,21 @@ def _translate_outline(doc, book: Book, translations: dict[str, str]):
 
 
 def write_layout_pdf(book: Book, translations: dict[str, str], path, unplaced: dict[str, str] | None = None,
-                     runs: dict[str, list] | None = None) -> Path:
+                     runs: dict[str, list] | None = None, on_page=None) -> Path:
     """``unplaced``, when given, receives the translated blocks the page keeps in the source language, with the
-    reason (``OVERLAPS``, ``TOO_SMALL``). ``runs``: the styled phrases of the translations (``styles.of_book``)."""
+    reason (``OVERLAPS``, ``TOO_SMALL``). ``runs``: the styled phrases of the translations (``styles.of_book``).
+    ``on_page(done, total)`` is told of each page written."""
     path = Path(path)
     unplaced = {} if unplaced is None else unplaced
     doc = pymupdf.open(book.source)
     as_printed = sideways.turn(doc, book.sideways)
     writer = _Writer(doc, book, translations, unplaced, runs or {})
     known = {}
-    for pno, items in writer.items().items():
+    pages = writer.items()
+    for done, (pno, items) in enumerate(pages.items(), start=1):
         writer.write_page(pno, items, known)
+        if on_page:
+            on_page(done, len(pages))
     sideways.turn_back(doc, as_printed)
     _translate_outline(doc, book, translations)
     doc.set_metadata({**doc.metadata, "producer": "Ratica"})

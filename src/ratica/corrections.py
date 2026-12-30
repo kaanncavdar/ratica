@@ -24,6 +24,7 @@ from .legality import Suspect, suspects
 from .notation import is_notation_only
 from .protect import find_whole, is_intact, protect
 from .queue import JobStore
+from .replacing import ReplaceDialog
 
 ALL, TO_CHECK, CORRECTED, SUSPECT = "all", "check", "corrected", "suspect"
 FILTERS = ((ALL, "All texts"), (TO_CHECK, "To check"), (CORRECTED, "Corrected"))
@@ -271,6 +272,7 @@ class CorrectionsDialog(QDialog):
             button.setAutoDefault(False)  # Enter in the search box presses nothing
         for keys, step in (("Ctrl+Down", 1), ("Ctrl+Up", -1)):
             QShortcut(QKeySequence(keys), self, activated=lambda s=step: self.go(s))
+        QShortcut(QKeySequence("Ctrl+H"), self, activated=self.open_replace)
         self.refilter()
         self.editor.setFocus()
         if book.scanned_pages:
@@ -298,6 +300,10 @@ class CorrectionsDialog(QDialog):
         top.addWidget(self.search, 1)
         top.addWidget(self.filter)
         top.addWidget(self.count)
+        self.replace_button = QPushButton(tr("Replace…"))
+        self.replace_button.setToolTip(tr("Change a word or a phrase in the whole translation (Ctrl+H)"))
+        self.replace_button.clicked.connect(self.open_replace)
+        top.addWidget(self.replace_button)
 
         self.table = QTableView()
         self.table.setModel(self.model)
@@ -514,6 +520,20 @@ class CorrectionsDialog(QDialog):
         _, self.row.out, self.row.status, self.row.reason = self.store.entries()[self.row.block.id]
         self.changed = True
         self.model.changed(self.row)
+
+    def open_replace(self):
+        self.save()
+        self.replacing = ReplaceDialog(self.store, lambda: self.model.rows, self._on_replaced, self.search.text(), self)
+        self.replacing.open()
+
+    def _on_replaced(self):
+        """Many texts changed at once: the list and the text shown are read again."""
+        saved = self.store.entries()
+        for row in self.model.rows:
+            _, row.out, row.status, row.reason = saved[row.block.id]
+        self.changed = True
+        self.model.layoutChanged.emit()
+        self._show(self.row)
 
     # --- closing -----------------------------------------------------------------------------------------------
     def _on_write(self):
