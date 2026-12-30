@@ -61,3 +61,18 @@ def test_spanish_opening_marks_go_outside_spanish():
 def test_a_word_in_or_that_is_no_verb_does_not_stop_the_contraction(text, joined):
     """"por" and "superior" end like infinitives ("compor"), and kept the article apart as for one."""
     assert contract(text, "pt") == joined
+
+
+@pytest.mark.parametrize("text", [
+    "O peão passado de a avança.", "Os peões de a estão fracos.", "É hora de o pôr em jogo.",
+    "a hora de a dama pôr pressão", "de as brancas compor", "Na opção A as pretas empatam"])
+def test_the_a_file_and_the_verb_to_put_keep_the_pair_apart(text):
+    assert contract(text, "pt") == text
+
+
+@pytest.mark.parametrize("text, joined", [
+    ("a opinião de o autor", "a opinião do autor"), ("a escolha de o computador", "a escolha do computador"),
+    ("o plano de o defensor", "o plano do defensor"), ("os peões de a ala da dama", "os peões da ala da dama"),
+    ("o valor de o melhor lance", "o valor do melhor lance"), ("a favor de o líder", "a favor do líder")])
+def test_a_noun_in_or_is_no_verb(text, joined):
+    assert contract(text, "pt") == joined

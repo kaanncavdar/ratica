@@ -186,3 +186,12 @@ def test_a_figurine_drawn_as_a_stencil_is_read():
     known = {}
     assert gi._reading(block, known)[0] == "♘"
     assert gi._reading({**block, "image": pix.tobytes("png"), "colorspace": 1}, known)[0] == "♘"
+
+
+def test_a_big_picture_is_refused_before_it_is_unpacked(monkeypatch):
+    import pymupdf
+    from ratica import glyph_images
+    big = pymupdf.Pixmap(pymupdf.csGRAY, pymupdf.IRect(0, 0, 2400, 1600), False)
+    big.clear_with(0)
+    monkeypatch.setattr(glyph_images, "_rows", lambda pix: pytest.fail("unpacked"))
+    assert glyph_images._picture_ink(big.tobytes("png"), None) is None

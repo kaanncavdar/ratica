@@ -16,7 +16,7 @@ wrong diagram is worse than a picture of the right one.
 import pickle
 import zipfile
 from collections import OrderedDict
-from functools import cache
+from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
 
@@ -146,7 +146,7 @@ def load(path=None) -> PieceClassifier | None:
 
 # --- the board inside a picture ---------------------------------------------------------------------------------
 
-@cache
+@lru_cache(maxsize=16)  # some MB each, and the boards cut from a scan are of many sizes
 def _resample(length_in: int, length_out: int) -> np.ndarray:
     """(out, in) weights that average the input pixels each output pixel covers (area resampling)."""
     m = np.zeros((length_out, length_in), dtype=np.float32)

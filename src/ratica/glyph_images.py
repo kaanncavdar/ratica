@@ -72,23 +72,25 @@ def _gray(pix) -> pymupdf.Pixmap:
 
 
 def _rows(pix) -> list[bytes]:
-    return [pix.samples[y * pix.stride: y * pix.stride + pix.width] for y in range(pix.height)]
+    samples = pix.samples  # copied each time it is asked for
+    return [samples[y * pix.stride: y * pix.stride + pix.width] for y in range(pix.height)]
 
 
 def _picture_ink(image: bytes, mask: bytes | None) -> _Shape | None:
     """How much ink each pixel puts on the page. With a soft mask the mask is the shape (Hertan: a black
     2 x 2 picture shown through a mask of the figurine); without one, what is dark is ink."""
     try:
+        shape = pymupdf.Pixmap(mask or image)
+        if not 0 < shape.width * shape.height <= MAX_PIXELS:
+            return None
         if mask:
-            shape = _gray(pymupdf.Pixmap(mask))
+            shape = _gray(shape)
             base = _gray(pymupdf.Pixmap(image))
             dark = 1 - sum(base.samples) / max(len(base.samples), 1) / 255
             rows, value = _rows(shape), (lambda v: v / 255 * dark)
         else:
-            rows, value = _rows(_gray(pymupdf.Pixmap(image))), (lambda v: 1 - v / 255)
+            rows, value = _rows(_gray(shape)), (lambda v: 1 - v / 255)
     except (RuntimeError, ValueError):
-        return None
-    if not rows or len(rows) * len(rows[0]) > MAX_PIXELS:
         return None
     return _Shape(len(rows[0]), len(rows), [value(v) for row in rows for v in row])
 

@@ -225,3 +225,11 @@ def test_the_letters_of_other_languages_are_pieces(text, source, expected):
 def test_a_russian_reader_gets_russian_letters():
     assert notation.localise("Kf1 Nf3", "letters", "en", "ru") == "Крf1 Кf3"
     assert kept("После Крe2 ферзь на d4") == ["Крe2", "d4"]
+
+
+@pytest.mark.parametrize("text, only", [
+    ("12.Cd5 y 13.Cf3", False), ("12.Nd5 o 13.Nf3", False), ("12.Nd5 e 13.Nf3", False),
+    ("23.axb3 Bc8!?", True), ("12.Nd5 13.Nf3", True)])
+def test_two_moves_joined_by_a_word_of_one_letter_are_translated(text, only):
+    from ratica.notation import is_notation_only
+    assert is_notation_only(text) is only
