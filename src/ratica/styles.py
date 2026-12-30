@@ -73,6 +73,9 @@ def _looks_of_letters(block: Block) -> list[tuple] | None:
             continue
         at += step + 1
         looks.append(read[at - 1][1])
+    for i in reversed(range(len(looks) - 1)):  # a figurine font has no bold: the "♖" of a bold "xe6!" is bold too
+        if block.text[i] in notation.FIGURINES and looks[i + 1] is not None:
+            looks[i] = looks[i + 1]
     return looks
 
 
@@ -104,14 +107,10 @@ def _tidy(text: str, runs: list[Run], lead: str) -> list[Run]:
 
 
 def _signs_look(text: str, run: Run, before: Run | None, after: Run | None) -> Run:
-    """``run``; one that is only signs or figurines takes the look of the runs beside it if they have one look, and
-    figurines that of the move they open: the "♖" of a bold "♖xe6!", as a figurine font has no bold."""
-    signs = text[run.start:run.end]
-    if after is None or _says_its_look(signs):
+    """``run``; one that is only signs takes the look of the runs beside it if they have one look."""
+    if after is None or before is None or before.look != after.look or _says_its_look(text[run.start:run.end]):
         return run
-    amid = before is not None and before.look == after.look
-    opens = after.start == run.end and any(c in notation.FIGURINES for c in signs)
-    return replace(after, start=run.start, end=run.end) if amid or opens else run
+    return replace(after, start=run.start, end=run.end)
 
 
 def _says_its_look(piece: str) -> bool:

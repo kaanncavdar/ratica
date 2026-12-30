@@ -171,3 +171,26 @@ def test_the_runs_of_a_text_are_cut_between_its_boxes():
 def test_a_style_goes_inside_the_move_and_escapes_the_text():
     html = text_html("A & 24.Rxe6! <", runs=[Run(0, 12, bold=True)], style=in_book_style)
     assert html == '<b>A &amp; </b><span class="mv"><b>24.Rxe6!</b></span> &lt;'
+
+
+def runs_from(*pieces):
+    """The runs of a text read in ``pieces`` of (text, bold), in a part that is not bold."""
+    text = "".join(t for t, _ in pieces)
+    part = Part(1, (0, 0, 100, 20), 10.0, pieces=[(t, bold, False, 0) for t, bold in pieces])
+    return [text[r.start:r.end] for r in styles.runs_of(Block("b", "paragraph", text, 1, parts=[part]))]
+
+
+def test_a_figurine_is_bold_as_the_move_it_opens():
+    """A figurine font has no bold of its own."""
+    assert runs_from(("He played ", False), ("♖", False), ("xe6!", True), (" at once", False)) == ["♖xe6!"]
+    assert runs_from(("He played ", False), ("xe6", True), (" ♖ ", False), ("and won", False)) == ["xe6"]
+
+
+def test_signs_are_bold_only_between_words_that_are():
+    assert runs_from(("one", True), (", ", False), ("two", True), (" three", False)) == ["one, two"]
+    assert runs_from(("one", True), (", ", False), ("two", False)) == ["one"]
+    assert runs_from(("one ", False), ("(", False), ("two", True), (" three", False)) == ["two"]
+
+
+def test_a_piece_past_the_end_of_the_text_ends_there():
+    assert styles.of_piece([Run(0, 3, bold=True)], "one", "one ", 0)[0] == [Run(0, 3, bold=True)]
