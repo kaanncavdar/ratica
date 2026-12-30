@@ -392,8 +392,9 @@ def _write_outputs(book: Book, store: JobStore, result: dict, stem: Path, source
     saved = store.translations()
     translations = contract_all(localise_all(saved, notation_style, source, lang), lang)
     runs = styles.of_book(book, saved, translations, store.phrases())
-    first_heading = next((b.id for b in book.blocks if b.kind == "heading"), None)
-    book.title = translations.get(first_heading, book.title)
+    title = " ".join(book.title.split()).casefold()  # the PDF's own, or its first heading (``extract``)
+    book.title = next((translations[b.id] for b in book.blocks if b.kind == "heading" and b.id in translations
+                       and " ".join(b.text.split()).casefold() == title), book.title)
     unplaced: dict[str, str] = {}
     failed: list[tuple[Path, Exception]] = []
 

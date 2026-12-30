@@ -504,3 +504,23 @@ def test_downloads_in_use_do_not_stop_the_others_from_going(tmp_path, monkeypatc
     monkeypatch.setattr(Path, "unlink", in_use)
     assert service.remove_downloads() == [held]
     assert not other.exists() and not paths.config_path().exists()
+
+
+@pytest.mark.parametrize("title, written", [("My Sixty Memorable Games", "My Sixty Memorable Games"),
+                                            ("THE BISHOP PAIR", "O PAR DE BISPOS"), ("", "O PAR DE BISPOS")])
+def test_the_book_keeps_its_title_or_that_of_its_heading_translated(tmp_path, monkeypatch, title, written):
+    import re
+    import zipfile
+    import pymupdf
+    from ratica import service
+    monkeypatch.setattr(service, "make_translator", lambda *a: lambda t: (
+        "O PAR DE BISPOS" if t == "The Bishop Pair" else "As brancas ganham aqui com um lance simples."))
+    with pymupdf.open() as doc:
+        page = doc.new_page()
+        page.insert_text((72, 80), "The Bishop Pair", fontsize=20)
+        page.insert_text((72, 120), "White wins here with a simple move of the rook.", fontsize=11)
+        doc.set_metadata({"title": title})
+        doc.save(tmp_path / "book.pdf")
+    out = service.translate_pdf(tmp_path / "book.pdf", "pt", server_url="http://x", ocr=False)
+    with zipfile.ZipFile(out["epub"]) as z:
+        assert re.search(r"<dc:title[^>]*>(.*?)<", z.read("EPUB/content.opf").decode()).group(1) == written

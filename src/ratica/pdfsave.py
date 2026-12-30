@@ -17,7 +17,7 @@ import pymupdf
 SAVE = {"garbage": 2, "deflate": True, "use_objstms": 1}  # the copies merged here are dropped as unused
 REF = re.compile(r"(?<![\d.])(\d+) 0 R\b")
 # Objects that are what they are by their place in the document, even when they read the same as another.
-OWN_PLACE = re.compile(r"/Type\s*/(Page|Pages|Annot|Catalog|ObjStm|XRef|StructElem|StructTreeRoot|Sig)\b"
+OWN_PLACE = re.compile(r"/Type\s*/(Page|Pages|Annot|Catalog|ObjStm|XRef|StructElem|StructTreeRoot|Sig|OCG)\b"
                        r"|/Parent\b|/Pg\b")
 
 

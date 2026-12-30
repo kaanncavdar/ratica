@@ -109,6 +109,7 @@ class Book:
     # {page: degrees} of the pages that lie on their side in the PDF: the boxes of their texts are those of the page
     # turned upright (see ``sideways``).
     sideways: dict[int, int] = field(default_factory=dict)
+    author: str = ""
 
     @property
     def scanned(self) -> bool:

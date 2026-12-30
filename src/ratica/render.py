@@ -4,7 +4,9 @@ Both are built from the same HTML per block. The PDF embeds Noto Sans for text a
 Cascadia Mono for code (both SIL Open Font License), so every Latin, Cyrillic and Greek
 letter renders, and only the glyphs that are used end up in the file.
 """
+import hashlib
 import html
+from collections import defaultdict
 from pathlib import Path
 
 import pymupdf
@@ -12,7 +14,7 @@ from ebooklib import epub
 
 from . import boardfonts, figurines
 from .htmltext import CSS as MOVE_CSS, in_book_style, text_html
-from .docmodel import ONLY_IN_PAGE_LAYOUT, Book
+from .docmodel import ONLY_IN_PAGE_LAYOUT, Block, Book
 from .pdfsave import rewrite_compact
 
 PAGE = pymupdf.Rect(0, 0, 504, 684)  # 7 x 9.5 inches, a common technical-book trim
@@ -80,7 +82,8 @@ def _board_size(block, font, unit: str) -> str:
 
 
 def _image_name(block) -> str:
-    return f"{block.id}.{block.image_ext or 'png'}"
+    """The same picture (an ornament over each chapter) is one file, whatever the blocks that show it."""
+    return f"{hashlib.sha1(block.image).hexdigest()[:16]}.{block.image_ext or 'png'}"
 
 
 def _is_picture(block) -> bool:
@@ -127,9 +130,9 @@ def _used(book: Book, board):
     return board if board is not None and any(_as_board(b, board) for b in book.blocks) else None
 
 
-def _pictures(book: Book, board=None):
-    """The blocks whose picture goes into the reflowed book."""
-    return [b for b in book.blocks if _is_picture(b) and not _as_board(b, board)]
+def _pictures(book: Book, board=None) -> dict[str, Block]:
+    """The pictures that go into the reflowed book, by file name: of each, a block that shows it."""
+    return {_image_name(b): b for b in book.blocks if _is_picture(b) and not _as_board(b, board)}
 
 
 def _text(block, translations) -> str:
@@ -230,8 +233,8 @@ def write_pdf(book: Book, translations: dict[str, str], path, lang: str, board=N
     if board is not None:
         archive.add(board.data, board.file_name)
         css += _board_css(board)
-    for b in _pictures(book, board):
-        archive.add(b.image, _image_name(b))
+    for name, b in _pictures(book, board).items():
+        archive.add(b.image, name)
     headings = _lay_out(_runs(_reflowable(book, board), translations, board, runs or {}), lang, css, archive, path)
 
     # Bookmarks: levels must start at 1 and never skip a level.
@@ -242,7 +245,7 @@ def write_pdf(book: Book, translations: dict[str, str], path, lang: str, board=N
         prev = level
     doc = pymupdf.open(path)
     doc.set_toc(toc)
-    doc.set_metadata({"title": book.title, "producer": "Ratica"})
+    doc.set_metadata({"title": book.title, "author": book.author, "producer": "Ratica"})
     rewrite_compact(doc, path)
     return path
 
@@ -255,6 +258,8 @@ def write_epub(book: Book, translations: dict[str, str], path, lang: str, board=
     ebook.set_identifier(f"ratica-{Path(book.source).stem}-{lang}")
     ebook.set_title(book.title)
     ebook.set_language(lang)
+    if book.author:
+        ebook.add_author(book.author)
     chapters = _chapters(book, translations, board)
 
     style = epub.EpubItem(uid="style", file_name="style/book.css", media_type="text/css",
@@ -269,9 +274,9 @@ def write_epub(book: Book, translations: dict[str, str], path, lang: str, board=
                                      media_type="font/ttf", content=board.data))
     ebook.add_item(epub.EpubItem(uid="figurines", file_name=f"fonts/{figurines.FONT_FILE}",
                                  media_type="font/otf", content=figurines.font_bytes()))
-    for b in _pictures(book, board):
+    for name, b in _pictures(book, board).items():
         ext = b.image_ext or "png"
-        ebook.add_item(epub.EpubImage(uid=f"img-{b.id}", file_name=f"images/{_image_name(b)}",
+        ebook.add_item(epub.EpubImage(uid=f"img-{b.id}", file_name=f"images/{name}",
                                       media_type=f"image/{'jpeg' if ext in ('jpg', 'jpeg') else ext}",
                                       content=b.image))
     items = []
@@ -292,12 +297,23 @@ def write_epub(book: Book, translations: dict[str, str], path, lang: str, board=
     return path
 
 
+TITLE_LEVELS = 4  # the title, the subtitle and the author of a title page, and then the chapters; the sizes an OCR
+# layer gives go on to level 80, and its lines "abcdefgh" under each board are no chapters
+
+
 def _chapters(book: Book, translations: dict[str, str], board) -> list[dict]:
-    """The EPUB's chapters ({"title", "blocks"}): one per top-level heading; anything before the first heading
-    opens the book."""
+    """The EPUB's chapters ({"title", "blocks"}): one per heading of the first level that has several (a
+    title page set larger than the chapters is a level of its own) or of one above it; anything before the first
+    heading opens the book."""
+    titles = defaultdict(set)
+    for b in _reflowable(book, board):
+        if b.kind == "heading":
+            titles[b.level].add(b.text)
+    cut = min((level for level, texts in titles.items()
+                if len(texts) > 1 and level <= TITLE_LEVELS), default=1)
     chapters, current = [], None
     for b in _reflowable(book, board):
-        top = b.kind == "heading" and b.level == 1
+        top = b.kind == "heading" and b.level <= cut
         if current is None or (top and current["blocks"]):
             current = {"title": None, "blocks": []}
             chapters.append(current)

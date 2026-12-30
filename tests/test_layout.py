@@ -1157,3 +1157,30 @@ def test_a_paragraph_with_other_text_between_its_lines_flows_through_its_own(tmp
     assert not unplaced
     assert "12.Qe2 Nf6 13.Nf3 Be7" in text and "As brancas recapturam" in text and "em geral" in text
     assert "White recaptures" not in text
+
+
+@pytest.mark.parametrize("font, lines", [("helv", 2), ("helv", 3), ("tiro", 2), ("tiro", 4)])
+def test_a_paragraph_that_opens_with_a_drop_capital_is_translated_whole(tmp_path, font, lines):
+    """The large letter stayed on the page: its box covered the next line, and the opening of the chapter was left in
+    the original, or the letter stood before the translation ("T O peão…")."""
+    helv, lead, words = pymupdf.Font(font), 14, ("he passed pawn is a criminal that should be kept under lock and "
+                                                 "key and mild measures are not sufficient at all " * 4).split()
+    size = ((lines - 1) * lead + 0.7 * 11) / 0.7
+    with pymupdf.open() as doc:
+        page = doc.new_page()
+        page.insert_text((50, 140 + (lines - 1) * lead), "T", fontname=font, fontsize=size)
+        y, n = 140, 0
+        while words:
+            left, line = (53 + helv.text_length("T", size) if n < lines else 50), []
+            while words and helv.text_length(" ".join([*line, words[0]]), 11) < 500 - left:
+                line.append(words.pop(0))
+            page.insert_text((left, y), " ".join(line), fontname=font, fontsize=11)
+            y, n = y + lead, n + 1
+        doc.save(tmp_path / "cap.pdf")
+    book, unplaced = extract(tmp_path / "cap.pdf"), {}
+    translations = {b.id: "O " + "peão passado é um criminoso " * 8 for b in book.blocks if b.translatable}
+    out = write_layout_pdf(book, translations, tmp_path / "out.pdf", unplaced)
+    with pymupdf.open(out) as doc:
+        text = " ".join(doc[0].get_text().split())
+        assert not unplaced and text.startswith("O peão passado") and "T" not in text and "criminal" not in text
+        assert min(w[0] for w in doc[0].get_text("words")) < 52  # it takes the room of the letter

@@ -1,3 +1,4 @@
+import re
 import zipfile
 
 import pymupdf
@@ -61,8 +62,8 @@ def test_epub_includes_images(tmp_path):
     with zipfile.ZipFile(out) as z:
         names = z.namelist()
         html = "".join(z.read(n).decode() for n in names if n.endswith(".xhtml") and "chap" in n)
-    assert any(n.endswith("b1.png") for n in names)
-    assert "<img" in html and "b1.png" in html
+    pictures = [n.rsplit("/", 1)[1] for n in names if "/images/" in n]
+    assert len(pictures) == 1 and f'src="images/{pictures[0]}"' in html
 
 
 ITEM_BOOK = Book(source="x.pdf", title="t", blocks=[
@@ -124,7 +125,7 @@ def test_epub_shows_a_diagram_as_its_picture(tmp_path):
     with zipfile.ZipFile(out) as z:
         names = z.namelist()
         html = "".join(z.read(n).decode() for n in names if n.endswith(".xhtml") and "chap" in n)
-    assert any(n.endswith("b1.png") for n in names)
+    assert len([n for n in names if "/images/" in n]) == 1
     assert html.count("<img") == 1 and "+oWm" not in html and "a b c d" not in html
 
 
@@ -199,7 +200,6 @@ def test_a_picture_looks_as_it_does_on_the_page(tmp_path, how):
     page.insert_textbox((72, 72, 400, 130), "The board below shows the position after the exchange.")
     page.insert_image((72, 200, 272, 400), stream=pix.tobytes("png"), rotate=90 if how == "turned" else 0)
     if how == "upside down":
-        import re
         xref = page.get_contents()[-1]
         doc.update_stream(xref, re.sub(rb"200 0 0 200 72 (\S+) cm", lambda m: b"200 0 0 -200 72 %f cm"
                                        % (float(m[1]) + 200), doc.xref_stream(xref)))
@@ -224,3 +224,31 @@ def test_a_title_padded_with_control_characters_makes_an_epub(tmp_path):
     book = extract(tmp_path / "b.pdf")
     assert book.title == "Chess"
     assert write_epub(book, {}, tmp_path / "out.epub", lang="pt").exists()
+
+
+def _chapters_of(blocks, tmp_path):
+    out = write_epub(Book(source="x.pdf", title="t", blocks=blocks), {}, tmp_path / "c.epub", lang="en")
+    with zipfile.ZipFile(out) as z:
+        return re.findall(r"<text>(.*?)</text>", z.read("EPUB/toc.ncx").decode())[1:]  # the first: the book
+
+
+def test_a_large_title_page_does_not_leave_the_epub_without_chapters(tmp_path):
+    def head(n, text, level):
+        return Block(f"h{n}", "heading", text, n, level=level)
+    assert _chapters_of([head(1, "The Book", 1), head(2, "Files", 2), head(3, "Ranks", 2)], tmp_path) == [
+        "The Book", "Files", "Ranks"]
+    assert _chapters_of([head(1, "Files", 1), head(2, "Open", 2), head(3, "Closed", 2), head(4, "Ranks", 1)],
+                        tmp_path) == ["Files", "Ranks"]
+    noise = [head(n, f"abc {n}", 50) for n in range(2, 6)]  # an OCR layer's sizes
+    assert _chapters_of([head(1, "The Book", 1), *noise], tmp_path) == ["The Book"]
+
+
+def test_a_picture_shown_many_times_is_in_the_epub_once_and_so_is_the_author(tmp_path):
+    book = Book(source="x.pdf", title="t", author="Aron Nimzowitsch", blocks=[
+        Block(f"b{n}", "image", "", n + 1, image=png_bytes(), image_ext="png", width=240) for n in range(3)])
+    with zipfile.ZipFile(write_epub(book, {}, tmp_path / "out.epub", lang="en")) as z:
+        pictures = [n for n in z.namelist() if "/images/" in n]
+        assert len(pictures) == 1
+        assert z.read("EPUB/chap_001.xhtml").decode().count(pictures[0].rsplit("/", 1)[1]) == 3
+        assert "Aron Nimzowitsch" in z.read("EPUB/content.opf").decode()
+    assert pymupdf.open(write_pdf(book, {}, tmp_path / "out.pdf", lang="en")).metadata["author"] == "Aron Nimzowitsch"

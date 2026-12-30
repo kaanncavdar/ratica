@@ -1,4 +1,7 @@
+import re
+
 import pymupdf
+import pytest
 from conftest import BODY, png_bytes, write_pages
 from ratica.extract import extract
 
@@ -925,3 +928,105 @@ def test_a_line_broken_in_two_goes_on_in_the_next_one(tmp_path):
     doc.save(tmp_path / "b.pdf")
     texts = [b.text for b in extract(tmp_path / "b.pdf").blocks]
     assert "The position was better than I believed them to be." in texts
+
+
+PROSE = ("The passed pawn is a criminal that should be kept under lock and key, and mild measures such as police "
+         "surveillance are not sufficient at all.")
+
+
+def test_a_page_scanned_a_little_askew_is_read(tmp_path):
+    """Its OCR layer follows the tilt: the whole page was taken for text of a figure and left out."""
+    with pymupdf.open() as doc:
+        paper = pymupdf.Pixmap(pymupdf.csGRAY, (0, 0, 600, 800))
+        paper.clear_with(255)
+        for degrees in (0, 0.8, 1.5, -2):
+            page = doc.new_page()
+            page.insert_image(page.rect, pixmap=paper)
+            for i in range(10):
+                at = pymupdf.Point(60, 150 + 14 * i)
+                page.insert_text(at, PROSE[:80], fontsize=11, render_mode=3, morph=(at, pymupdf.Matrix(degrees)))
+        doc.save(tmp_path / "scan.pdf")
+    book = extract(tmp_path / "scan.pdf")
+    assert {b.page for b in book.blocks if b.translatable} == {1, 2, 3, 4}
+
+
+def test_boards_in_a_large_diagram_font_do_not_push_the_chapters_down(tmp_path, monkeypatch):
+    from ratica import chessfonts
+    monkeypatch.setattr(chessfonts, "DIAGRAM_NAME", re.compile("times", re.I))
+    board = ["t+v+lV*T", "+oWm+oOo", "o+*+oM*+", "+bO*N*+*", "*+*+*B*+", "+*N*+*+*", "pPp+qPpP", "R*+r+*K*"]
+    with pymupdf.open() as doc:
+        for chapter in range(1, 5):
+            page = doc.new_page()
+            page.insert_text((50, 80), f"Chapter {chapter} Open files", fontname="helv", fontsize=18)
+            page.insert_textbox((50, 110, 500, 260), PROSE, fontname="helv", fontsize=11)
+            for left in (60, 300):
+                for i, row in enumerate(board):
+                    page.insert_text((left, 300 + 24 * i), row, fontname="tiro", fontsize=24)
+        doc.save(tmp_path / "boards.pdf")
+    titles = [b for b in extract(tmp_path / "boards.pdf").blocks if b.text.startswith("Chapter")]
+    assert [(b.kind, b.level) for b in titles] == [("heading", 1)] * 4
+
+
+def test_letters_standing_alone_are_no_level_above_the_titles(tmp_path):
+    with pymupdf.open() as doc:
+        for title, letter in (("Open files", "A"), ("Passed pawns", "B")):
+            page = doc.new_page()
+            page.insert_text((50, 80), title, fontname="helv", fontsize=18)
+            page.insert_text((300, 200), letter, fontname="helv", fontsize=40)
+            page.insert_textbox((50, 400, 500, 600), PROSE, fontname="helv", fontsize=11)
+        doc.save(tmp_path / "letters.pdf")
+    levels = {b.text: b.level for b in extract(tmp_path / "letters.pdf").blocks if b.kind == "heading"}
+    assert levels == {"Open files": 1, "Passed pawns": 1, "A": 2, "B": 2}
+
+
+def test_the_pictures_of_the_page_design_are_no_illustrations(tmp_path):
+    with pymupdf.open() as doc:
+        logo, photo = pymupdf.Pixmap(pymupdf.csRGB, (0, 0, 200, 40)), pymupdf.Pixmap(pymupdf.csRGB, (0, 0, 90, 90))
+        logo.clear_with(200)
+        photo.clear_with(90)
+        for n in range(6):
+            page = doc.new_page()
+            page.insert_image((50, 20, 250, 60), pixmap=logo)
+            page.insert_textbox((50, 100, 500, 300), PROSE, fontname="helv", fontsize=11)
+            page.insert_image((50, 320 + 40 * n, 140, 410 + 40 * n), pixmap=photo)
+        doc.save(tmp_path / "logo.pdf")
+    images = [b for b in extract(tmp_path / "logo.pdf").blocks if b.kind == "image"]
+    assert [b.page for b in images] == [1, 2, 3, 4, 5, 6] and all(b.width == 90 for b in images)
+
+
+def test_a_picture_cropped_on_the_page_is_cropped_in_the_book(tmp_path):
+    with pymupdf.open() as doc:
+        page = doc.new_page()
+        picture = pymupdf.Pixmap(pymupdf.csRGB, (0, 0, 400, 400))
+        picture.clear_with(0)
+        picture.set_rect((0, 0, 400, 200), (255, 0, 0))
+        page.insert_image((100, 100, 300, 300), pixmap=picture)
+        contents = page.get_contents()[0]
+        doc.update_stream(contents, b"q 100 642 200 100 re W n " + doc.xref_stream(contents) + b" Q")
+        page.insert_textbox((50, 320, 500, 500), PROSE, fontname="helv", fontsize=11)
+        doc.save(tmp_path / "crop.pdf")
+    image = next(b for b in extract(tmp_path / "crop.pdf").blocks if b.kind == "image")
+    seen = pymupdf.Pixmap(image.image)
+    assert seen.width > 1.8 * seen.height and seen.pixel(seen.width // 2, seen.height - 5)[:3] == (255, 0, 0)
+
+
+@pytest.mark.parametrize("title, found", [("My Sixty Memorable Games", "My Sixty Memorable Games"),
+                                          ("Microsoft Word - ch1.doc", "Preface"), ("book.indd", "Preface"),
+                                          ("", "Preface")])
+def test_the_title_and_the_author_come_from_the_pdf(tmp_path, title, found):
+    with pymupdf.open() as doc:
+        page = doc.new_page()
+        page.insert_text((50, 80), "Preface", fontname="helv", fontsize=20)
+        page.insert_textbox((50, 110, 500, 260), PROSE, fontname="helv", fontsize=11)
+        doc.set_metadata({"title": title, "author": "Bobby Fischer"})
+        doc.save(tmp_path / "b.pdf")
+    book = extract(tmp_path / "b.pdf")
+    assert (book.title, book.author) == (found, "Bobby Fischer")
+
+
+def test_an_author_no_one_gave_is_none(tmp_path):
+    with pymupdf.open() as doc:
+        doc.new_page().insert_text((50, 80), PROSE[:60], fontsize=11)
+        doc.set_metadata({"author": "Unknown"})
+        doc.save(tmp_path / "b.pdf")
+    assert extract(tmp_path / "b.pdf").author == ""
