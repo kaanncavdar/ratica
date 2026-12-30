@@ -27,6 +27,13 @@ def test_a_word_is_replaced_whole_with_the_capitals_it_had():
         "Os peões suspensos e peões suspensos.", "Os peões suspensosx"]
 
 
+def test_a_word_found_as_it_was_typed_becomes_what_was_typed_for_it():
+    texts = rows(("a", "O GM joga."), ("b", "o cavaleiro, o Cavaleiro e o CAVALEIRO"))
+    assert new_texts(changes(texts, "GM", "grande mestre")) == ["O grande mestre joga."]
+    assert new_texts(changes(texts, "Cavaleiro", "Cavalo")) == ["o cavalo, o Cavalo e o CAVALO"]
+    assert new_texts(changes(texts, "cavaleiro", "GM")) == ["o GM, o GM e o GM"]
+
+
 def test_a_text_that_would_lose_a_move_is_left_as_it_is():
     found, kept = changes(rows(("After Nf3 he won.", "Depois de Nf3 ele venceu.")), "Nf3", "Cf3")
     assert (found, kept) == ([], 1)
@@ -44,6 +51,8 @@ def test_the_window_replaces_in_the_whole_book_and_undoes_it(qtbot, book):  # no
     r = d.replacing
     r.find.setText("centro")
     r.new.setText("meio")
+    assert not r.replace_button.isEnabled()  # looked for once the typing pauses
+    qtbot.waitUntil(r.replace_button.isEnabled)
     assert "2 places in 2 texts" in r.count.text()
     r.replace_button.click()
     assert d.editor.toPlainText().endswith("no meio.") and d.model.rows[1].out == "O cavalo fica no meio do tabuleiro."
@@ -58,11 +67,27 @@ def test_a_replacement_is_undone_text_by_text_too(qtbot, book):  # noqa: F811
     d.open_replace()
     d.replacing.find.setText("bispos")
     d.replacing.new.setText("alfis")
+    qtbot.waitUntil(d.replacing.replace_button.isEnabled)
     d.replacing.replace_button.click()
     d.replacing.reject()
     assert "alfis" in d.editor.toPlainText()
     d.undo_button.click()
     assert d.editor.toPlainText() == SAID[BISHOPS]
+
+
+def test_each_replacement_is_undone_in_turn(qtbot, book):  # noqa: F811
+    d = _dialog(qtbot, book)
+    d.open_replace()
+    r = d.replacing
+    for find, new in (("bispos", "alfis"), ("cavalo", "salto")):
+        r.find.setText(find)
+        r.new.setText(new)
+        qtbot.waitUntil(r.replace_button.isEnabled)
+        r.replace_button.click()
+    r.undo_button.click()
+    assert d.model.rows[1].out == SAID[KNIGHT] and "alfis" in d.model.rows[0].out
+    r.undo_button.click()
+    assert d.model.rows[0].out == SAID[BISHOPS] and not r.undo_button.isEnabled()
 
 
 def test_the_steps_after_the_translation_are_told(book, no_translation):  # noqa: F811

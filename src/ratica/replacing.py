@@ -6,10 +6,13 @@ the window is open. A text that would lose a move, a link or code of its origina
 import re
 from dataclasses import dataclass
 
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QCheckBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout
 
 from .i18n import number, tr
 from .protect import is_intact, protect
+
+TYPING_PAUSE = 250  # milliseconds
 
 
 @dataclass
@@ -29,7 +32,7 @@ def changes(rows, find: str, new: str, whole_words: bool = True, match_case: boo
     pattern = _pattern(find, whole_words, match_case)
     out, kept = [], 0
     for row in rows:
-        text, places = pattern.subn(lambda m: new if match_case else _capital_as(m.group(), new), row.out)
+        text, places = pattern.subn(lambda m: new if match_case else _capital_as(m.group(), find, new), row.out)
         text = " ".join(text.split())  # a word taken away leaves two blanks
         if not places or not text or text == row.out:
             continue
@@ -47,11 +50,18 @@ def _pattern(find: str, whole_words: bool, match_case: bool) -> re.Pattern:
     return re.compile(before + re.escape(find) + after, 0 if match_case else re.IGNORECASE)
 
 
-def _capital_as(was: str, new: str) -> str:
-    """``new`` with the capitals of ``was``: "Peões suspensos" opens a sentence, "PEÕES SUSPENSOS" is a title."""
+def _capital_as(was: str, find: str, new: str) -> str:
+    """``new`` with the capitals of ``was``: "Peões suspensos" opens a sentence, "PEÕES SUSPENSOS" is a title. Found
+    just as the reader typed it ("GM"), it becomes what the reader typed for it."""
+    if was == find:
+        return new
     if len(was) > 1 and was.isupper():
         return new.upper()
-    return new[:1].upper() + new[1:] if was[:1].isupper() else new
+    if was[:1].isupper():
+        return new[:1].upper() + new[1:]
+    if find[:1].isupper() and new[1:] == new[1:].lower():  # "Cavaleiro" → "Cavalo" typed so, found as "cavaleiro"
+        return new[:1].lower() + new[1:]
+    return new
 
 
 class ReplaceDialog(QDialog):
@@ -60,7 +70,7 @@ class ReplaceDialog(QDialog):
     def __init__(self, store, rows, on_change, find: str = "", parent=None):
         super().__init__(parent)
         self.store, self.rows, self.on_change = store, rows, on_change
-        self.before: list[tuple] = []  # what ``JobStore.put_back`` needs
+        self.before: list[list[tuple]] = []  # of each replacement made, what ``JobStore.put_back`` needs
         self.found: list[Change] = []
         self.setWindowTitle(tr("Replace in the whole translation"))
         self.find, self.new = QLineEdit(find), QLineEdit()
@@ -88,14 +98,22 @@ class ReplaceDialog(QDialog):
         lay.addWidget(self.match_case)
         lay.addWidget(self.count)
         lay.addLayout(buttons)
+        self.typing = QTimer(self, singleShot=True, interval=TYPING_PAUSE)
+        self.typing.timeout.connect(self.look)
         for box in (self.whole_words, self.match_case):
             box.toggled.connect(lambda _: self.look())
         for line in (self.find, self.new):
-            line.textChanged.connect(lambda _: self.look())
+            line.textChanged.connect(lambda _: self._on_typed())
         self.look()
+
+    def _on_typed(self):
+        """Look once the typing pauses: a common word takes seconds in a big book. Until then nothing is replaced."""
+        self.replace_button.setEnabled(False)
+        self.typing.start()
 
     def look(self):
         """Count what would change."""
+        self.typing.stop()
         self.found, kept = changes(self.rows(), self.find.text(), self.new.text(), self.whole_words.isChecked(),
                                    self.match_case.isChecked())
         self.replace_button.setEnabled(bool(self.found))
@@ -111,15 +129,15 @@ class ReplaceDialog(QDialog):
 
     def replace(self):
         n = len(self.found)
-        self.before = self.store.correct_all({c.block_id: c.new for c in self.found})
+        self.before.append(self.store.correct_all({c.block_id: c.new for c in self.found}))
         self.undo_button.setEnabled(True)
         self.on_change()
         self.look()
         self.count.setText(tr("Changed: {n} texts.", n=number(n)))
 
     def undo(self):
-        self.store.put_back(self.before)
-        self.before = []
-        self.undo_button.setEnabled(False)
+        """Take back the last replacement; pressed again, the one before it."""
+        self.store.put_back(self.before.pop())
+        self.undo_button.setEnabled(bool(self.before))
         self.on_change()
         self.look()
