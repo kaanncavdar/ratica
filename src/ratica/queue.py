@@ -36,6 +36,13 @@ CREATE TABLE IF NOT EXISTS cache (
     out TEXT NOT NULL,
     status TEXT NOT NULL
 );
+-- What the model had made of the texts a reviewer corrected, to undo a correction.
+CREATE TABLE IF NOT EXISTS machine (
+    hash TEXT PRIMARY KEY,
+    out TEXT NOT NULL,
+    status TEXT NOT NULL,
+    reason TEXT NOT NULL
+);
 -- The settings the translations were made with (source language, glossary, model), one row each.
 CREATE TABLE IF NOT EXISTS job (
     key TEXT PRIMARY KEY,
@@ -90,6 +97,7 @@ class JobStore:
         saved = dict(self.db.execute("SELECT key, value FROM job").fetchall())
         if any(saved.get(k, v) != v for k, v in known.items()):  # a reviewer's translation stays
             self.db.execute("DELETE FROM cache WHERE status != 'reviewed'")
+            self.db.execute("DELETE FROM machine")
             self.db.execute("UPDATE blocks SET out = NULL, status = 'pending', reason = '' "
                             "WHERE translatable = 1 AND status != 'reviewed'")
         self.db.executemany("INSERT OR REPLACE INTO job (key, value) VALUES (?, ?)", known.items())
@@ -121,11 +129,46 @@ class JobStore:
             text = localise(translation, style, target, source)  # the moves as the book prints them
             if text != out:
                 changed += 1
+            self._remember_machine(h)
             self.db.execute("UPDATE blocks SET out = ?, status = 'reviewed', reason = '' WHERE id = ?", (text, block_id))
             self.db.execute("INSERT OR REPLACE INTO cache (hash, out, status, reason) VALUES (?, ?, 'reviewed', '')",
                             (h, text))
         self.db.commit()
         return changed
+
+    def correct(self, block_id: str, text: str):
+        """Put a reader's ``text``, its moves as the book prints them, in place of the translation of this block
+        and of every other with the same source text. It is saved as a review is (``apply_review``)."""
+        h = self._hash(block_id)
+        self._remember_machine(h)
+        self._put(h, text, "reviewed", "")
+
+    def restore(self, block_id: str):
+        """Undo a correction: the model's translation comes back, when the job has it (``can_restore``)."""
+        h = self._hash(block_id)
+        made = self._machine(h)
+        if made:
+            self._put(h, *made)
+
+    def can_restore(self, block_id: str) -> bool:
+        return self._machine(self._hash(block_id)) is not None
+
+    def _hash(self, block_id: str) -> str:
+        return self.db.execute("SELECT hash FROM blocks WHERE id = ?", (block_id,)).fetchone()[0]
+
+    def _machine(self, h: str):
+        return self.db.execute("SELECT out, status, reason FROM machine WHERE hash = ?", (h,)).fetchone()
+
+    def _remember_machine(self, h: str):
+        self.db.execute("INSERT OR REPLACE INTO machine (hash, out, status, reason) SELECT hash, out, status, reason "
+                        "FROM blocks WHERE hash = ? AND status IN ('done', 'kept_source') LIMIT 1", (h,))
+
+    def _put(self, h: str, out: str, status: str, reason: str):
+        self.db.execute("UPDATE blocks SET out = ?, status = ?, reason = ? WHERE hash = ? AND translatable = 1",
+                        (out, status, reason, h))
+        self.db.execute("INSERT OR REPLACE INTO cache (hash, out, status, reason) VALUES (?, ?, ?, ?)",
+                        (h, out, status, reason))
+        self.db.commit()
 
     def redo_where(self, pattern: str) -> int:
         """Translate again the blocks whose source text or translation matches the regular expression ``pattern``
@@ -158,6 +201,24 @@ class JobStore:
 
     def translations(self) -> dict[str, str]:
         return dict(self.db.execute("SELECT id, out FROM blocks WHERE status != 'pending'").fetchall())
+
+    def entries(self) -> dict[str, list[str]]:
+        """Every finished block: its source text, its translation, its status and the reason of the status."""
+        return {i: rest for i, *rest in self.db.execute(
+            "SELECT id, src, out, status, reason FROM blocks WHERE status != 'pending'")}
+
+    def is_complete(self, book: Book) -> bool:
+        """Every text of ``book``, as it reads now, has its translation."""
+        saved = self.entries()
+        return all(b.id in saved and saved[b.id][0] == b.text for b in book.blocks if b.translatable)
+
+    def source_language(self) -> str:
+        """The language the book was translated from; "" for a job that did not record it."""
+        row = self.db.execute("SELECT value FROM job WHERE key = 'source'").fetchone()
+        return row[0] if row else ""
+
+    def close(self):
+        self.db.close()
 
     def status(self, block_id: str) -> str:
         return self.db.execute("SELECT status FROM blocks WHERE id = ?", (block_id,)).fetchone()[0]

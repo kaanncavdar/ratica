@@ -201,6 +201,11 @@ def same_spans(before: str, after: str, spans: list[str]) -> bool:
     return all(len(_whole(s, True).findall(before)) == len(_whole(s, True).findall(after)) for s in set(spans))
 
 
+def find_whole(span: str, text: str) -> list[tuple[int, int]]:
+    """Where ``span``, a move, stands on its own in ``text``."""
+    return [m.span() for m in _whole(span, True).finditer(text)]
+
+
 def _whole(span: str, alone: bool) -> re.Pattern:
     """``span``, where it stands on its own if so asked ("d5" is not alone in "Nd5"). A name in a translation need
     not: it may take an ending ("Kasparovs Zug")."""

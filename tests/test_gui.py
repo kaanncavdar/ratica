@@ -594,3 +594,13 @@ def test_a_scan_that_cannot_be_read_is_no_longer_being_read(qtbot, ready, book_p
     with qtbot.waitSignal(w.job_done, timeout=5000):
         w.open_pdf(book_pdf)
     assert "Tesseract stopped" in warned[0] and "reading" not in w.book_info.text()
+
+
+def test_what_was_made_has_a_row_of_buttons_of_its_own(qtbot, ready):
+    """All the buttons in one row did not fit the window as it opens: "Translate again" was cut short."""
+    w = gui.MainWindow()
+    qtbot.addWidget(w)
+    w.show()
+    qtbot.waitUntil(lambda: w.start_button.y() > 0)
+    assert w.correct_button.geometry().center().y() == pytest.approx(w.start_button.geometry().center().y(), abs=2)
+    assert w.open_pdf_button.y() >= w.start_button.geometry().bottom()

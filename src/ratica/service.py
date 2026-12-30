@@ -269,6 +269,32 @@ def translate_pdf(pdf, lang: str, settings: Settings | None = None, out_dir=None
     return result
 
 
+def write_book(pdf, lang: str, book: Book, source: str = "en", out_dir=None, reflow_pdf: bool = False,
+               notation_style: str = "original", diagram_font: str = "", diagram_frame: str = "double",
+               diagram_coordinates: bool = True) -> dict:
+    """Write the outputs of a translated book again, from the translations saved in its job as they are (corrected
+    in the window, say): no engine, and nothing is translated again, whatever the settings are now. ``source``
+    counts only for a job that did not record its language. The rest is as in ``translate_pdf``."""
+    t0 = time.monotonic()
+    board = _board(diagram_font, diagram_frame, diagram_coordinates)
+    pdf = Path(pdf)
+    out_dir = Path(out_dir) if out_dir else pdf.parent
+    work = job_dir(pdf, out_dir, lang)
+    store = JobStore(work / "job.sqlite")
+    try:
+        if not store.is_complete(book):
+            raise ValueError("this book is not translated to its end yet")
+        if board is not None:
+            diagram_ocr.read_book(book)
+        result = {"finished": True, "pdf": None, "epub": None, "report": None, "pairs": None, "seconds": 0.0}
+        _write_outputs(book, store, result, out_dir / work.name.removesuffix(".ratica"),
+                       store.source_language() or source, lang, notation_style, reflow_pdf or book.scanned, board)
+    finally:
+        store.close()
+    result["seconds"] = time.monotonic() - t0
+    return result
+
+
 def _board(diagram_font: str, frame: str, coordinates: bool):
     """The diagram font asked for, in its frame and with its coordinates or not; None for pictures."""
     if not diagram_font:

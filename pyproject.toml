@@ -5,6 +5,7 @@ description = "Translate long technical PDF books entirely on your own computer,
 license = "AGPL-3.0-or-later"
 requires-python = ">=3.12"
 dependencies = [
+    "chess>=1.11",
     "ebooklib>=0.20",
     "numpy>=2.0",
     "psutil>=7.2.2",
