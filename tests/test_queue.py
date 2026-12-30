@@ -585,6 +585,44 @@ def test_a_reviewed_text_stays_reviewed_when_a_name_is_added_to_the_list(tmp_pat
     assert store.translations()["b1"] == "Tal ganha a partida."
 
 
+def test_a_name_corrected_in_an_index_stays_when_the_book_is_translated_again(tmp_path):
+    names = "Alekhine Botvinnik Capablanca Duke Euwe Fischer Geller Huebner Ivanchuk Karpov".split()
+    book = make_book(*(f"{name} {n}" for n, name in enumerate(names, 10)))
+    book.contents_pages = {1}
+    store = JobStore(tmp_path / "job.sqlite")
+    translate_book(book, store, lambda text: text)
+    store.correct("b3", "Duque 13")
+    translate_book(book, store, lambda text: text)
+    assert store.translations()["b3"] == "Duque 13" and store.reviewed() == {"b3"}
+
+
+def test_a_text_translated_before_is_not_pending_in_another_block(tmp_path):
+    store = JobStore(tmp_path / "job.sqlite")
+    translate_book(make_book("one", "two"), store, Recorder())
+    store.load(make_book("new", "one", "two"))
+    assert [src for _, _, src in store.pending()] == ["new"]
+    assert store.translations() == {"b1": "ONE", "b2": "TWO"}
+
+
+def test_a_book_paused_while_texts_are_redone_goes_on_from_there(tmp_path):
+    book, store = make_book("a one", "a two", "a three"), JobStore(tmp_path / "job.sqlite")
+    translate_book(book, store, Recorder())
+    assert store.redo_where("^a") == 3
+    with pytest.raises(ConnectionError):
+        translate_book(book, store, Recorder(fail_after=2))
+    assert store.redo_where("^a") == 0 and len(store.pending()) == 1
+    assert store.redo_where("^a t") == 1  # another pattern: what was already done of it
+    store.redone()
+    assert store.redo_where("^a t") == 0 and store.redo_where("^a") == 1  # what is done
+
+
+@pytest.mark.parametrize("src, out", [("“I lose.”", "「私の負けだ。」"), ("“I lose”.", "『負け』。"), ("(rodeo)", "（绕行）"),
+                                      ("[sic]", "［原文］")])
+def test_the_marks_of_chinese_and_japanese_are_not_doubled(src, out):
+    from ratica.queue import _clean
+    assert _clean(src, out) == out
+
+
 def test_a_review_writes_the_moves_as_the_book_prints_them(tmp_path):
     store = JobStore(tmp_path / "job.db")
     book = make_book("Then ♘f3 wins.", "Then Nf3 wins.")

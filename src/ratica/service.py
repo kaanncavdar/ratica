@@ -272,7 +272,7 @@ def translate_pdf(pdf, lang: str, settings: Settings | None = None, out_dir=None
         store.redo_where(redo_where)
     if review:
         store.apply_review(translation_pairs.read_reviewed(review), source, lang)
-    to_ask = [src for _, h, src in store.pending() if not store.done_for_hash(h)]
+    to_ask = [src for _, _, src in store.pending()]
     t0 = time.monotonic()
 
     def run(url, slots):
@@ -284,6 +284,7 @@ def translate_pdf(pdf, lang: str, settings: Settings | None = None, out_dir=None
     result = {"finished": finished, "pdf": None, "epub": None, "report": None, "pairs": None,
               "seconds": time.monotonic() - t0}
     if finished:
+        store.redone()
         _learn(settings, sum(count_words(src) for src in to_ask), result["seconds"])
         _write_outputs(book, store, result, out_dir / f"{name}.{lang}", source, lang, notation_style,
                        reflow_pdf or book.scanned, board, on_stage)

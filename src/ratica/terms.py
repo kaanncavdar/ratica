@@ -7,6 +7,7 @@ again (``queue.block_key``), not the whole book.
 """
 import csv
 import re
+from functools import lru_cache
 from pathlib import Path
 
 from . import paths
@@ -66,9 +67,21 @@ def terms_in(text: str, terms) -> list[tuple[str, str]]:
     if not terms:
         return []
     text = _KEPT.sub(" ", text)
-    return [(a, b) for a, b in terms if _pattern(a).search(text)]
+    folded = _fold(text)  # most terms are told apart by their first word: a big glossary took minutes for a book
+    return [(a, b) for a, b in terms if _first_word(a) in folded and _pattern(a).search(text)]
 
 
+def _fold(text: str) -> str:
+    """``text`` with no difference of case, the Turkish i's (İ, ı) as one with i, as ``re.I`` takes them."""
+    return text.casefold().replace("i\u0307", "i").replace("ı", "i")
+
+
+@lru_cache(maxsize=None)
+def _first_word(term: str) -> str:
+    return _fold(term.split()[0]) if term.split() else ""
+
+
+@lru_cache(maxsize=None)  # as many as the glossary has: ``re`` forgets them after some hundreds
 def _pattern(term: str) -> re.Pattern:
     words = r"\s+".join(re.escape(w) for w in term.split())
     if re.search(f"[{UNSPACED}]", term):  # written without spaces: no word to end
