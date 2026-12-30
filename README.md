@@ -155,6 +155,15 @@ This fork translates chess books without touching a single move.
   puts back the "!?" that Tesseract misreads: in 12 measured books, 186 of 194 evaluation signs come out right, and
   none is added where the book has none.
   `ratica fonts` says whether the model is there.
+- **Correcting the translation**: *Correct text…* in the app shows each text beside its original, with its place on
+  the page. Search it, or list only what is to check (texts left in the original, corrections that lost a move);
+  what you write is saved as you go and stays when the book is translated again. *Write the book again* makes the
+  PDF and the EPUB with your corrections in a moment, without the AI model.
+- **Suspect moves**: in a scanned book, *Correct text…* also lists the moves that cannot be played where they stand
+  while one spelled almost like them can, and the moves after it too: "♗h5 cannot be played here; ♗b5 can". One click
+  puts the suggestion in; nothing changes by itself. In 192 pages of 12 books, printed badly on purpose and read with
+  Tesseract, 76 of the 81 moves it pointed out were misread and 67 of the suggestions were right. It is an aid, not a
+  proofreader: it found about one misread move in nine.
 - **Review**: next to the translation, `book.<language>.review.html` lists what stayed in the original and why
   (also a translation that the page in the original layout could not take; the EPUB has it), the book's fonts and
   how they were read, and shows each page with a box on every block.

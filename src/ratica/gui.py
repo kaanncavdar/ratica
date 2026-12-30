@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, 
                                QMainWindow, QMessageBox, QProgressBar, QPushButton, QVBoxLayout, QWidget)
 
 from . import __version__, boardfonts, lifeline, notation, paths, textocr
+from .corrections import CorrectionsDialog
 from .detect import detect_language
 from .docmodel import count_words
 from .engine import LANGUAGES
@@ -20,7 +21,7 @@ from .extract import extract
 from .keeplist import FILE_FILTER, FILE_TYPES, KeepListError, parse_text, read_file, unique
 from .queue import JobStore
 from .service import (book_estimate, downloads_size, job_dir, load_settings, prepare, remove_downloads,
-                      translate_pdf, unreadable)
+                      translate_pdf, unreadable, write_book)
 
 ISSUES_URL = "https://github.com/kaanncavdar/ratica/issues"
 
@@ -296,7 +297,14 @@ class MainWindow(QMainWindow):
         self.pause_button.clicked.connect(self._on_pause_clicked)
         row.addWidget(self.start_button)
         row.addWidget(self.pause_button)
+        self.correct_button = QPushButton("Correct text…")
+        self.correct_button.setToolTip("Read the translation beside the original, correct it and write the book again")
+        self.correct_button.setEnabled(False)
+        self.correct_button.clicked.connect(self.open_corrections)
+        row.addWidget(self.correct_button)
         row.addStretch(1)
+        lay.addLayout(row)
+        row = QHBoxLayout()  # what was made, on a line of its own: all the buttons in one do not fit the window
         self.open_pdf_button = QPushButton("Open PDF")
         self.open_epub_button = QPushButton("Open EPUB")
         self.open_folder_button = QPushButton("Show folder")
@@ -312,6 +320,7 @@ class MainWindow(QMainWindow):
         self.open_folder_button.clicked.connect(lambda: self._open(self.pdf and self.pdf.parent))
         for b in (self.open_pdf_button, self.open_epub_button, self.open_review_button, self.open_folder_button):
             row.addWidget(b)
+        row.addStretch(1)
         lay.addLayout(row)
         return run_box
 
@@ -388,10 +397,13 @@ class MainWindow(QMainWindow):
     def reflow(self) -> bool:
         return self.pdf_kind.currentData() == "reflow"
 
+    def _job_file(self) -> Path:
+        return job_dir(self.pdf, self.pdf.parent, self.target()) / "job.sqlite"
+
     def _done_ids(self) -> set[str]:
         if not self.pdf:
             return set()
-        db = job_dir(self.pdf, self.pdf.parent, self.target()) / "job.sqlite"
+        db = self._job_file()
         return set(JobStore(db).translations()) if db.exists() else set()
 
     def remove_downloads(self):
@@ -413,7 +425,10 @@ class MainWindow(QMainWindow):
         empty = self.book is not None and not any(b.translatable for b in self.book.blocks)
         can_start = self.ready() and self.book is not None and not self.busy and not same and not empty
         self.start_button.setEnabled(can_start)
-        self._refresh_estimate(same, empty)
+        done = self._done_ids() if self.book is not None and not same else set()
+        self.correct_button.setEnabled(not self.busy and any(
+            b.translatable and b.id in done for b in (self.book.blocks if self.book else ())))
+        self._refresh_estimate(same, empty, done)
 
     def _refresh_storage(self):
         """The size of the downloads, with a link to delete them (nothing while they are in use)."""
@@ -422,8 +437,9 @@ class MainWindow(QMainWindow):
         self.storage.setText(f'Downloaded engine and model: {size / 1e9:.1f} GB · <a href="remove">delete</a>'
                              if size else "")
 
-    def _refresh_estimate(self, same: bool, empty: bool):
-        """The time the book takes, or why it cannot be translated; ``same``: both languages are one."""
+    def _refresh_estimate(self, same: bool, empty: bool, done: set[str]):
+        """The time the book takes with the blocks ``done`` left out, or why it cannot be translated; ``same``:
+        both languages are one."""
         if self.book is None:
             self.estimate.setText("")
             return
@@ -433,7 +449,6 @@ class MainWindow(QMainWindow):
         if same:
             self.estimate.setText("Choose two different languages.")
             return
-        done = self._done_ids()
         self._refresh_start_text(done)
         if self.settings and self.settings.words_per_second:
             left = book_estimate(self.book, self.settings, done)
@@ -579,17 +594,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Ratica", f"The do-not-translate list cannot be read:\n{e}")
             return
         self.busy = True
-        prefs = QSettings("Ratica", "Ratica")
-        prefs.setValue("target", self.target())
-        style = self.notation_style()
-        diagram_font, reflow = self.diagram_font(), self.reflow()
-        frame, coordinates = self.diagram_frame(), self.diagram_coordinates()
-        if self.notation.isVisibleTo(self):
-            prefs.setValue("notation", style)
-            prefs.setValue("diagram_font", diagram_font)
-            prefs.setValue("diagram_frame", self.diagram_frame())
-            prefs.setValue("diagram_coordinates", self.coordinates.isChecked())
-        prefs.setValue("pdf", self.pdf_kind.currentData())
+        outputs = self._output_choices()
         self._run_first = None
         self.progress.setVisible(True)
         self.pause_button.setVisible(True)
@@ -598,20 +603,63 @@ class MainWindow(QMainWindow):
         self._refresh()
         pdf, lang, source, settings, url = self.pdf, self.target(), self.source(), self.settings, self.server_url
         book = self.book  # as it was read to be shown: it is not read again
+        self._make_book("Translation stopped", lambda: translate_pdf(
+            pdf, lang, settings, source=source, server_url=url, keep_terms=keep,
+            on_progress=lambda d, t: self.bridge.progress.emit(d, t),
+            should_stop=lambda: self.pause_requested, book=book, **outputs))
 
+    def _output_choices(self) -> dict:
+        """How the PDF and the EPUB are to be written, as ``service`` takes it; remembered for the next book."""
+        prefs = QSettings("Ratica", "Ratica")
+        prefs.setValue("target", self.target())
+        choices = {"notation_style": self.notation_style(), "reflow_pdf": self.reflow(),
+                   "diagram_font": self.diagram_font(), "diagram_frame": self.diagram_frame(),
+                   "diagram_coordinates": self.diagram_coordinates()}
+        if self.notation.isVisibleTo(self):
+            prefs.setValue("notation", choices["notation_style"])
+            prefs.setValue("diagram_font", choices["diagram_font"])
+            prefs.setValue("diagram_frame", choices["diagram_frame"])
+            prefs.setValue("diagram_coordinates", self.coordinates.isChecked())
+        prefs.setValue("pdf", self.pdf_kind.currentData())
+        return choices
+
+    def _make_book(self, failure: str, make):
+        """Run ``make``, which returns the book's result, in the background; ``failure`` opens the message when it
+        cannot."""
         def work():
             try:
-                result = translate_pdf(pdf, lang, settings, source=source, server_url=url, keep_terms=keep,
-                                       on_progress=lambda d, t: self.bridge.progress.emit(d, t),
-                                       should_stop=lambda: self.pause_requested, notation_style=style,
-                                       reflow_pdf=reflow, diagram_font=diagram_font, diagram_frame=frame,
-                                       diagram_coordinates=coordinates, book=book)
-                self.bridge.done.emit(("translate", result))
+                self.bridge.done.emit(("translate", make()))
             except Exception as e:
                 (paths.logs_dir() / "last-error.txt").write_text(traceback.format_exc(), encoding="utf-8")
-                self.bridge.failed.emit(f"Translation stopped: {e}")
+                self.bridge.failed.emit(f"{failure}: {e}")
 
         threading.Thread(target=work, daemon=True).start()
+
+    def open_corrections(self):
+        """Show the translation beside the original, to correct it."""
+        self.corrections = CorrectionsDialog(self.book, self._job_file(), self)
+        self.corrections.finished.connect(self._on_corrections_closed)
+        self.corrections.open()
+
+    def _on_corrections_closed(self):
+        dialog = self.corrections
+        if dialog.write_asked:
+            self.write_corrected()
+        elif dialog.changed:
+            self.status.setText("Your corrections are saved. To put them in the PDF and the EPUB, open "
+                                "“Correct text…” and choose “Write the book again”." if dialog.complete else
+                                "Your corrections are saved. They go into the book when its translation is finished.")
+        dialog.deleteLater()
+
+    def write_corrected(self):
+        """Write the PDF and the EPUB again with the corrections, without the engine."""
+        self.busy = True
+        outputs = self._output_choices()
+        self.progress.setVisible(False)
+        self.status.setText("Writing the book with your corrections…")
+        self._refresh()
+        pdf, lang, book, source = self.pdf, self.target(), self.book, self.source()
+        self._make_book("The book could not be written", lambda: write_book(pdf, lang, book, source, **outputs))
 
     # --- worker callbacks --------------------------------------------------------------------------------------
     def _on_progress(self, done, total):
