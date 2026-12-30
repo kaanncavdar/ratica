@@ -3,6 +3,7 @@ import pymupdf
 import pytest
 from conftest import font_copies, png_bytes, tall_font
 
+from ratica.around import bands
 from ratica.extract import extract
 from ratica.layout import OVERLAPS, TOO_SMALL, _Titles, write_layout_pdf
 
@@ -1184,3 +1185,14 @@ def test_a_paragraph_that_opens_with_a_drop_capital_is_translated_whole(tmp_path
         text = " ".join(doc[0].get_text().split())
         assert not unplaced and text.startswith("O peão passado") and "T" not in text and "criminal" not in text
         assert min(w[0] for w in doc[0].get_text("words")) < 52  # it takes the room of the letter
+
+
+def test_the_text_beside_pictures_takes_the_widest_room():
+    page = pymupdf.Rect(0, 0, 400, 100)
+    left = pymupdf.Rect(100, 0, 150, 100)
+    (band,) = bands(page, [left], 10, 12)
+    assert (band.x0, band.x1) == (154, 400)
+    (band,) = bands(page, [left, pymupdf.Rect(340, 0, 400, 100)], 10, 12)
+    assert (band.x0, band.x1) == (154, 336)
+    (band,) = bands(page, [pymupdf.Rect(300, 0, 350, 100)], 10, 12)
+    assert (band.x0, band.x1) == (0, 296)

@@ -5,6 +5,7 @@ import pymupdf
 import pytest
 from conftest import font_copies, png_bytes
 
+from ratica import render
 from ratica.docmodel import Block, Book
 from ratica.render import write_epub, write_pdf
 
@@ -226,6 +227,10 @@ def test_a_title_padded_with_control_characters_makes_an_epub(tmp_path):
     assert write_epub(book, {}, tmp_path / "out.epub", lang="pt").exists()
 
 
+def _chapters(blocks):
+    return [c["title"] for c in render._chapters(Book(source="x.pdf", title="t", blocks=blocks), {}, None)]
+
+
 def _chapters_of(blocks, tmp_path):
     out = write_epub(Book(source="x.pdf", title="t", blocks=blocks), {}, tmp_path / "c.epub", lang="en")
     with zipfile.ZipFile(out) as z:
@@ -241,6 +246,12 @@ def test_a_large_title_page_does_not_leave_the_epub_without_chapters(tmp_path):
                         tmp_path) == ["Files", "Ranks"]
     noise = [head(n, f"abc {n}", 50) for n in range(2, 6)]  # an OCR layer's sizes
     assert _chapters_of([head(1, "The Book", 1), *noise], tmp_path) == ["The Book"]
+    before = Block("p", "paragraph", "To my parents.", 1)
+    deep = [head(1, "The Book", 1), head(2, "Series", 2), head(3, "The Author", 3), head(4, "Files", 4),
+            head(5, "Ranks", 4)]
+    assert _chapters_of([before, *deep], tmp_path)[-2:] == ["Files", "Ranks"]
+    untitled = _chapters([Block("p", "paragraph", "To my parents.", 1), Block("q", "paragraph", "And you.", 1), *deep])
+    assert untitled[:2] == [None, "The Book"]
 
 
 def test_a_picture_shown_many_times_is_in_the_epub_once_and_so_is_the_author(tmp_path):

@@ -32,6 +32,7 @@ def test_a_word_found_as_it_was_typed_becomes_what_was_typed_for_it():
     assert new_texts(changes(texts, "GM", "grande mestre")) == ["O grande mestre joga."]
     assert new_texts(changes(texts, "Cavaleiro", "Cavalo")) == ["o cavalo, o Cavalo e o CAVALO"]
     assert new_texts(changes(texts, "cavaleiro", "GM")) == ["o GM, o GM e o GM"]
+    assert new_texts(changes(rows(("a", "A torre")), "a", "uma")) == ["Uma torre"]  # one letter is no title
 
 
 def test_a_text_that_would_lose_a_move_is_left_as_it_is():
