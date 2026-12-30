@@ -176,6 +176,10 @@ def _with_variation_label(text: str, out: list[tuple[int, int]]) -> list[tuple[i
 VARIATION_LABEL = re.compile(r"\s*((?:[A-Za-z]\d{0,2}|\d{1,2}[a-z](?:\d{1,2}[a-z]?)*)\))(?=\s)")
 
 
+# "12.Cd5 y 13.Cf3", "Nf3 o Nc3": the words "and" and "or" of one letter (Spanish, Portuguese, Italian, Russian…).
+_WORD = re.compile(r"[^\W\d_]{2,}|(?<=\s)[yeouиі](?=\s)")
+
+
 def is_notation_only(text: str) -> bool:
     """True when the text holds notation and nothing outside it is a word ("23.axb3 Bc8!?"): such text
     is the same in every language."""
@@ -187,7 +191,7 @@ def is_notation_only(text: str) -> bool:
         rest.append(text[last:start])
         last = end
     rest.append(text[last:])
-    return not re.search(r"[^\W\d_]{2,}", "".join(rest))
+    return not _WORD.search("".join(rest))
 
 
 def leading(text: str) -> int:

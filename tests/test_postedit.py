@@ -94,3 +94,30 @@ def test_correct_portuguese_is_not_corrected():
 def test_a_no_before_a_move_is_not_the_number_of_a_game():
     assert postedit("E se 14...d5? Não. 15.Cxd5 ganha.", "pt") == "E se 14...d5? Não. 15.Cxd5 ganha."
     assert postedit("Partida Não. 5", "pt") == "Partida nº 5"
+
+
+@pytest.mark.parametrize("text, right", [
+    ("O gerenciamento de tempo decide.", "A gestão do tempo decide."),
+    ("As brancas têm um ligeiro plus.", "As brancas têm uma ligeira vantagem."),
+    ("um pequeno puxão", "uma pequena vantagem"), ("um pequeno plus", "uma pequena vantagem"),
+    ("AO QUADRADO DE FUGA", "À CASA DE FUGA"), ("Os jogos de velocidade", "As partidas rápidas"),
+    ("A torre no sétimo rank", "A torre na sétima fileira"), ("uma lata de vermes", "um vespeiro"),
+    ("Por causa da dificuldade de tempo", "Por causa dos apuros de tempo"),
+    ("em dificuldade de tempo", "em apuros de tempo"), ("O Gambito Índio do Rei", "A Defesa Índia do Rei"),
+    ("no plus posicional do rei", "na vantagem posicional do rei"),
+])
+def test_the_article_follows_a_noun_changed_to_the_other_gender(text, right):
+    assert postedit(text, "pt") == right
+
+
+@pytest.mark.parametrize("text, right", [
+    ("Os peões de a estão fracos.", "Os peões a estão fracos."),
+    ("O peão passado de a avança.", "O peão passado a avança."),
+    ("Os peões de a ala da dama.", "Os peões da ala da dama."),
+    ("Igualar é mais fácil do que parece.", "Igualar é mais fácil do que parece."),
+    ("Igualar é uma boa meta.", "Igualar é uma boa meta."),
+    ("Fischer nunca se rendeu à pressão.", "Fischer nunca se rendeu à pressão."),
+    ("As pretas se renderam.", "As pretas abandonaram."),
+])
+def test_what_is_right_already_stays_and_the_a_file_is_a_file(text, right):
+    assert postedit(text, "pt") == right

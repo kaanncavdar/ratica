@@ -23,26 +23,36 @@ JOIN = {
 # The word after the noun is looked at, not taken: it may start the next pair ("às brancas a as pretas").
 # Right after a comma or a full stop, "A" is a player's initial ("Shirov,A as pretas"), not the preposition.
 PAIR = re.compile(r"(?<![,.])\b(de|em|por|a)\s+(o|a|os|as)\s+([^\W\d_]{3,})\b(?=(?:\s+([^\W\d_]+))?)", re.I)
-INFINITIVE = re.compile(r"(?:ar|er|ir|or|arem|erem|irem|orem|armos|ermos|irmos)$", re.I)
+# Of the verbs in -or there is only "pôr" and what is made of it ("compor"): "autor", "defensor" are nouns.
+INFINITIVE = re.compile(r"(?:ar|er|ir|p[oô]r|arem|erem|irem|porem|armos|ermos|irmos|pormos)$", re.I)
 # The "a" of the a-file is no preposition: "o peão a as brancas ganham".
-NAMED_A = re.compile(r"\b(?:colunas?|pe(?:ão|ões)(?: [^\W\d_]+d[oa]s?)?|variantes?|linha|plano|diagrama|grupo)\s+$",
+NAMED_A = re.compile(r"\b(?:colunas?|pe(?:ão|ões)(?: [^\W\d_]+d[oa]s?)?|variantes?|linha|plano|diagrama|grupo|opção|exemplo)\s+$",
                      re.I)
+# Nor is it an article in "os peões de a estão fracos"; it is in "os peões de a ala da dama".
+PAWN_OF = re.compile(r"\bpe(?:ão|ões)(?: [^\W\d_]+d[oa]s?)?\s+$", re.I)
+OF_PAWNS = {"ala", "dama", "torre", "cadeia", "coluna", "estrutura"}
 INVERTED = re.compile("[¡¿]")  # only Spanish opens an exclamation or a question
-NOUNS_IN_R = {"lugar", "par", "valor", "jogador", "mar", "bar", "colar", "favor", "calor", "ar", "humor",
-              "jogadores", "lugares", "pares", "valores",
-              # nor are these: a preposition, and adjectives (the comparatives above all)
-              "por", "superior", "inferior", "maior", "menor", "melhor", "pior", "anterior", "posterior",
-              "exterior", "interior", "qualquer"}  # words that look like infinitives
+NOUNS_IN_R = {"lugar", "par", "mar", "bar", "colar", "ar", "vapor", "líder", "caráter", "mulher", "militar", "titular",
+              "exemplar",  # nor are these: a preposition, and adjectives
+              "por", "qualquer", "similar", "regular", "irregular", "singular", "espetacular", "particular",
+              }  # words that look like infinitives
 
 
 def _infinitive(word: str | None) -> bool:
     return bool(word and INFINITIVE.search(word) and word.lower() not in NOUNS_IN_R)
 
 
+def _names_a_file(m: re.Match, prep: str, art: str, word: str) -> bool:
+    """The "a" of the pair names a file, a line or an option, and is no article or preposition."""
+    if prep == "a":
+        return bool(NAMED_A.search(m.string, 0, m.start()))
+    return (prep, art) == ("de", "a") and word not in OF_PAWNS and bool(PAWN_OF.search(m.string, 0, m.start()))
+
+
 def _join(m: re.Match) -> str:
     prep, art, word, after = m.groups()
     # "de o capturar": a pronoun and its infinitive; "de as brancas moverem": the subject of an infinitive.
-    if _infinitive(word) or _infinitive(after) or prep.lower() == "a" and NAMED_A.search(m.string, 0, m.start()):
+    if _infinitive(word) or _infinitive(after) or _names_a_file(m, prep.lower(), art.lower(), word.lower()):
         return m.group(0)
     joined = JOIN[(prep.lower(), art.lower())]
     if prep.isupper() and word.isupper():

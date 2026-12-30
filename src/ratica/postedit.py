@@ -120,14 +120,41 @@ def _moves(text: str) -> list[str]:
     return [text[a:b] for kind, a, b in tokens(text) if kind != "number"]
 
 
+# The rules that write a noun of the other gender (or, "apuros de tempo", in the plural): the article before it follows.
+_TO_FEMININE = ("gerenciamento de tempo", "gerenciamento do tempo", "ligeiro plus", "pequeno plus", "plus posicional",
+                "pequeno puxão", "quadrado de fuga", "quadrados de fuga", "jogo de velocidade", "jogos de velocidade",
+                "ordenamento de lances", "jogo de probabilidades", "Jogo de Ópera", "Gambito Índio do Rei",
+                "Contra-Gambito do Centro", "Gambito do Contra-Centro", "Homem Preso", "Siciliano Fechado",
+                "Anti-Sicilianos", *(f"{n} rank" for n in ("primeiro", "segundo", "terceiro", "quarto", "quinto",
+                                                           "sexto", "sétimo", "oitavo")))
+_TO_MASCULINE = ("lata de vermes", "maraña", "madeira suficiente")
+_TO_PLURAL = ("dificuldade de tempo", "tempo de dificuldade")
+_FEMININE = {"o": "a", "os": "as", "um": "uma", "uns": "umas", "no": "na", "nos": "nas", "do": "da", "dos": "das",
+             "ao": "à", "aos": "às", "pelo": "pela", "pelos": "pelas", "num": "numa", "nenhum": "nenhuma",
+             "este": "esta", "esse": "essa", "seu": "sua", "seus": "suas"}
+_PLURAL = {"a": "os", "o": "os", "da": "dos", "do": "dos", "na": "nos", "no": "nos", "à": "aos", "ao": "aos",
+           "pela": "pelos", "pelo": "pelos", "sua": "seus", "seu": "seus"}
+_ARTICLES = [(re.compile(rf"\b({'|'.join(table)})(\s+(?:{'|'.join(map(re.escape, nouns))}))\b", re.I), table)
+             for table, nouns in ((_FEMININE, _TO_FEMININE), ({f: m for m, f in _FEMININE.items()}, _TO_MASCULINE),
+                                  (_PLURAL, _TO_PLURAL))]
+
+
+def _agreeing(text: str) -> str:
+    """``text`` with the article of each noun a rule is about to change as the new noun wants it."""
+    for pattern, table in _ARTICLES:
+        text = pattern.sub(lambda m: _cased(m[1], table[m[1].lower()]) + m[2], text)
+    return text
+
+
 def postedit(text: str, target: str | None) -> str:
     """``text``, a translation into ``target``, with the fixed corrections made; as it was if they would touch
     its moves."""
     table = rules(target) if target else ()
     if not text or not table:
         return text
-    out = _apply(text, table)
+    out = _apply(_agreeing(text) if target == "pt" else text, table)
     if target == "pt":
+        out = re.sub(r"\bIgualar é(?=\s\d)", "Igual é", out)  # "Igual é 12.Bxe4", but "Igualar é fácil"
         out = _GAME_HASH.sub(r"\1 nº ", out)
         out = _NUMBER.sub(lambda m: "Nº " if _OPENS.search(out, 0, m.start()) else "nº ", out)
         out = re.sub(r"(?<!\w)([Nn]º)(?=\d)", r"\1 ", out)  # "nº12" → "nº 12"
