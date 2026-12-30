@@ -25,3 +25,16 @@ def test_a_broken_object_is_left_as_it_is_and_the_copies_are_merged():
     doc = pymupdf.open("pdf", data)
     assert merge_copies(doc) == 1
     assert doc.xref_get_key(3, "A") == doc.xref_get_key(3, "B")
+
+
+def test_two_layers_of_the_same_name_stay_two(tmp_path):
+    with pymupdf.open() as doc:
+        page = doc.new_page()
+        for on, left in ((True, 50), (False, 200)):
+            layer = doc.add_ocg("Layer 1", on=on)
+            page.draw_rect((left, 50, left + 100, 150), fill=(1, 0, 0), oc=layer)
+        merge_copies(doc)
+        doc.save(tmp_path / "l.pdf")
+    with pymupdf.open(tmp_path / "l.pdf") as doc:
+        seen = doc[0].get_pixmap()
+        assert seen.pixel(100, 100) == (255, 0, 0) and seen.pixel(250, 100) == (255, 255, 255)

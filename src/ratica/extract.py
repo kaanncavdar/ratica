@@ -9,7 +9,7 @@ remembers where it sits on the page and how it looks, so the translation can be 
 into the original layout.
 """
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from functools import cache, partial
 from itertools import pairwise
@@ -939,9 +939,12 @@ def symbolic_fonts(spans) -> set[str]:
     return {f for f in total if MATH_FONT.search(f) or (total[f] and letters[f] < 0.5 * total[f])}
 
 
-def _is_vertical(line) -> bool:
+SCAN_TILT = 0.09  # the sine of about 5°: an OCR layer follows the page as it lay on the scanner
+
+
+def _is_vertical(line, tilt: float = 0.01) -> bool:
     dx, dy = line["dir"]
-    return abs(dx - 1) > 0.01 or abs(dy) > 0.01
+    return dx < 0 or abs(dy) > tilt
 
 
 LABEL_GAP = 1.5  # a gap wider than this many font sizes separates cells of a row (table, contents, label)
@@ -1383,15 +1386,18 @@ def _raw_blocks(doc, page_dicts, symbolic: set[str], shapes=None, figurines=(), 
 
 
 PICTURE_DPI = 200
+CROPPED = 0.95  # of its width or height: a picture that shows less is cropped
 STRIP = 0.9  # of the page's width or height: some scanners store a page in strips
 
 
 def _picture(b, at: _Page) -> tuple[bytes, str]:
-    """The picture as the page shows it: the file's own, unless it is transparent, turned or mirrored on the page, or
-    of a kind e-readers do not show (JPEG 2000); then drawn from the page."""
+    """The picture as the page shows it: the file's own, unless it is transparent, turned, mirrored or cropped on the
+    page, or of a kind e-readers do not show (JPEG 2000); then drawn from the page."""
     turn = pymupdf.Matrix(b["transform"]) * at.page.rotation_matrix
     upright = turn.a > 0 and turn.d > 0 and max(abs(turn.b), abs(turn.c)) < 0.01 * min(turn.a, turn.d)
-    if upright and not b.get("mask") and b["ext"] in ("png", "jpeg", "jpg", "gif"):
+    x0, y0, x1, y1 = pymupdf.Rect(b["bbox"]) * at.page.rotation_matrix
+    whole = x1 - x0 >= CROPPED * turn.a and y1 - y0 >= CROPPED * turn.d
+    if upright and whole and not b.get("mask") and b["ext"] in ("png", "jpeg", "jpg", "gif"):
         return b["image"], b["ext"]
     return pictures.png(at.page, pymupdf.Rect(b["bbox"]) * at.page.rotation_matrix, PICTURE_DPI), "png"
 
@@ -1480,7 +1486,7 @@ def _base_entry(b, at: _Page, spans) -> dict:
     # An OCR layer's font (Tesseract's GlyphLessFont is fixed pitch) says nothing of the printed type.
     return {"mono": not at.scanned and all(_is_mono(s) for s in spans), "page": at.number,
             "in_margin": y1 < height * MARGIN or y0 > height * (1 - MARGIN),
-            "figure": any(_is_vertical(l) for l in b["lines"]), "diagram": False}
+            "figure": any(_is_vertical(l, SCAN_TILT if at.scanned else 0.01) for l in b["lines"]), "diagram": False}
 
 
 def _whole_entry(b, at: _Page, lines, spans, base, shapes, diagram: bool, formula: bool) -> dict:
@@ -1768,15 +1774,16 @@ DROP_CAP_SIZE = 2.0  # a drop capital is at least this many times the size of th
 
 def _join_drop_caps(blocks: list[Block], words: Counter | None = None):
     """A chapter that opens with a drop capital ("Г" beside "ениальный шахматист…"): the letter goes back in
-    front of its paragraph, which it belongs to, and its own block stays on the page as it is printed (a mark).
+    front of its paragraph, which it belongs to, and so does its room: written over, the paragraph takes it.
     Sent apart, the model read "ениальный" as "enigmático" and "Г" as "G.". The paragraph is the one whose first
     line starts beside the letter, in a far smaller type, with a lower-case letter. The letter joins the word that
     follows unless that is a word the book writes on its own and the two together are not ("В партиях")."""
     words = words or Counter()
-    for cap in blocks:
-        para = _drop_cap_paragraph(cap, blocks) if _could_be_drop_cap(cap) else None
+    for cap in [b for b in blocks if _could_be_drop_cap(b)]:
+        para = _drop_cap_paragraph(cap, blocks)
         if para is not None:
             _put_in_front(cap, para, words)
+            blocks[:] = [b for b in blocks if b is not cap]
 
 
 def _could_be_drop_cap(cap: Block) -> bool:
@@ -1799,13 +1806,26 @@ def _beside_drop_cap(b: Block, cap: Block, c: pymupdf.Rect) -> bool:
 
 
 def _put_in_front(cap: Block, para: Block, words: Counter) -> None:
-    """The letter goes in front of its paragraph, joined to the word that follows or not; its block is a mark."""
+    """The letter goes in front of its paragraph, joined to the word that follows or not."""
     text = cap.text.strip()
     first = WORD.match(para.text)
     word = first.group().lower() if first else ""
     joined = not word or words[text.lower() + word] > 0 or words[word] <= 1
     para.text = text + ("" if joined else " ") + para.text
-    cap.kind, cap.level = "mark", 0
+    for part in para.parts:
+        if part.page == cap.page:
+            _take_room(part, cap.parts[0])
+
+
+def _take_room(part: Part, cap: Part) -> None:
+    """The lines of ``part`` beside the drop capital ``cap`` start where the letter does."""
+    left, top, _, bottom = cap.rect
+    if cap.ascent:
+        bottom = top + cap.ascent  # the baseline: what the letter's font claims under it is the next line's
+    boxes = [(left, *b[1:]) if b[0] > left and top < (b[1] + b[3]) / 2 < bottom else b for b in part.boxes]
+    if boxes != part.boxes:
+        part.boxes, part.indent = boxes, 0.0
+        part.rect = (min(left, part.rect[0]), *part.rect[1:])
 
 
 def _merge(blocks: list[Block], words: Counter | None = None, scans=frozenset()) -> list[Block]:
@@ -2153,11 +2173,12 @@ def extract(path, picture_text: bool = True) -> Book:
     words = book_words(page_dicts)
     _tidy(doc, page_dicts, listed)
     raw = list(_raw_blocks(doc, page_dicts, symbolic, shapes, figurines, scans, words, chessbase, listed))
+    raw = _without_page_dressing(raw, len(doc))
     blocks = _blocks(_with_headers(raw, len(doc)))
     blocks = _arranged(doc, blocks, page_dicts, scans, listed, words, picture_text)
     _rejoin_split_words(blocks, words)
     _find_runs(blocks)
-    book = Book(source=str(path), title=_title(doc, blocks, path), blocks=blocks, scanned_pages=scans,
+    book = Book(source=str(path), title=_title(doc, blocks, path), author=_author(doc), blocks=blocks, scanned_pages=scans,
                 contents_pages=listed, sideways=turned)
     meta = doc.metadata or {}
     book.warnings += [*_scan_warnings(blocks, scans), *_source_warnings(doc, blocks, meta),
@@ -2246,6 +2267,20 @@ def _tidy(doc, page_dicts, listed):
         contents.drop_tabs(page_dicts[pno - 1], contents.page_chars(doc[pno - 1]))
 
 
+DRESSING_SHARE = 0.1  # of the pages, and at least 3: a picture in the same place on so many is no illustration
+
+
+def _without_page_dressing(raw: list[dict], pages: int) -> list[dict]:
+    """``raw`` without the pictures of the page's design (a paper texture, a logo beside the page number): a book
+    typeset anew had one of each before the text of every page."""
+    seen = defaultdict(set)
+    keys = [(hash(r["image"]), *map(round, r["place"])) if "image" in r else None for r in raw]
+    for r, key in zip(raw, keys):
+        seen[key].add(r["page"])
+    enough = max(3, pages * DRESSING_SHARE)
+    return [r for r, key in zip(raw, keys) if key is None or len(seen[key]) < enough]
+
+
 def _with_headers(raw: list[dict], pages: int) -> list[dict]:
     """``raw`` with its running headers marked: they are translated in place. Bare page numbers are dropped."""
     furniture = _furniture_keys(raw, pages)
@@ -2256,20 +2291,27 @@ def _with_headers(raw: list[dict], pages: int) -> list[dict]:
     return [r for r in raw if not (r["header"] and not any(c.isalpha() for c in r["text"]))]
 
 
+def _is_prose(r: dict) -> bool:
+    """A text whose size says what the book's text and titles are set in: not that of a board in a diagram font."""
+    return bool(r["text"]) and _kind(r, [])[0] in ("paragraph", "item")
+
+
 def _body_size(raw: list[dict]) -> float:
     """The size most of the text is set in."""
     sizes = Counter()
     for r in raw:
-        if not r["mono"] and r["text"] and not r["header"]:
+        if _is_prose(r):
             sizes[r["size"]] += len(r["text"])
     return sizes.most_common(1)[0][0] if sizes else 0
 
 
 def _heading_sizes(raw: list[dict]) -> list[float]:
-    """The sizes, largest first, of text set larger than the body: level 1 is the largest."""
+    """The sizes, largest first, of text set larger than the body: level 1 is the largest. Those only letters
+    standing alone have (drop capitals, the letters of an index) come after the titles'."""
     body = _body_size(raw)
-    return sorted({r["size"] for r in raw if not r["mono"] and r["text"] and r["size"] >= body * HEADING_RATIO},
-                  reverse=True)
+    large = [r for r in raw if _is_prose(r) and r["size"] >= body * HEADING_RATIO]
+    titles = {r["size"] for r in large if len(r["text"].strip()) > 1}
+    return sorted(titles, reverse=True) + sorted({r["size"] for r in large} - titles, reverse=True)
 
 
 KINDS = (("mono", "code"), ("figure", "figure"), ("diagram", "diagram"), ("formula", "formula"), ("mark", "mark"),
@@ -2330,8 +2372,26 @@ def _arranged(doc, blocks, page_dicts, scans, listed, words, picture_text: bool)
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
 
 
+# What a program writes for the title of its own accord: "Microsoft Word - chapter1.doc", "Untitled", "book.indd".
+_NO_TITLE = re.compile(r"^(microsoft word\b.*|untitled.*|.*\.(docx?|rtf|indd|qxp?d?|tex|dvi|ps|pdf|pmd|p65))$", re.I)
+
+
+_NO_AUTHOR = re.compile(r"^(unknown|desconhecid[oa]|anonymous|admin(istrator|istrador)?|user|owner)$", re.I)
+
+
+def _metadata(doc, key: str) -> str:
+    return _CONTROL.sub("", (doc.metadata or {}).get(key) or "").strip()  # some are padded with NULs, no XML takes them
+
+
+def _author(doc) -> str:
+    author = _metadata(doc, "author")
+    return "" if _NO_AUTHOR.match(author) else author
+
+
 def _title(doc, blocks: list[Block], path: Path) -> str:
-    title = _CONTROL.sub("", doc.metadata.get("title") or "").strip()  # some are padded with NULs, no XML takes them
+    title = _metadata(doc, "title")
+    if _NO_TITLE.match(title):
+        title = ""
     return title or next((b.text for b in blocks if b.kind == "heading"), path.stem)
 
 
