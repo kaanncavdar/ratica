@@ -44,6 +44,7 @@ All modules live in `src/ratica/`.
 | `sideways.py` | Pages whose text lies on its side: turned upright in the open document, read and written over like any other, and turned back before saving. |
 | `i18n.py` | The window's texts in the reader's language (`assets/locale/<language>.json`; the source is in English). | – |
 | `corrections.py` | The window that corrects a translation beside its original. A correction is saved in the job (`JobStore.correct`), which keeps what the model had made to undo it; `service.write_book` writes the outputs again without the engine. | PySide6, PyMuPDF |
+| `replacing.py` | "Replace…" of that window: a word changed in the whole translation, each text saved as a correction; a text that would lose a move stays as it is. | PySide6 |
 | `legality.py` | Moves of scanned pages that cannot be played where they stand, with the legal move that fits: followed on a board from the start of a game, a read diagram or a position reached before, and accused only when the moves printed next confirm the repair. | python-chess |
 | `gui.py`, `cli.py` | Desktop window and command line. | PySide6, argparse |
 

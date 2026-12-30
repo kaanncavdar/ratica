@@ -153,6 +153,24 @@ class JobStore:
         self._remember_machine(h)
         self._put(h, text, "reviewed", "")
 
+    def correct_all(self, texts: dict[str, str]) -> list[tuple[str, str, str, str]]:
+        """``correct`` for many blocks at once ({block id: text}); returns what ``put_back`` takes to undo it."""
+        before = []
+        for block_id, text in texts.items():
+            h = self._hash(block_id)
+            before.append((h, *self.db.execute("SELECT out, status, reason FROM blocks WHERE id = ?",
+                                               (block_id,)).fetchone()))
+            self._remember_machine(h)
+            self._write(h, text, "reviewed", "")
+        self.db.commit()
+        return before
+
+    def put_back(self, before: list[tuple[str, str, str, str]]):
+        """The translations as they were before ``correct_all``, a reader's own correction included."""
+        for h, out, status, reason in before:
+            self._write(h, out, status, reason)
+        self.db.commit()
+
     def restore(self, block_id: str):
         """Undo a correction: the model's translation comes back, when the job has it (``can_restore``)."""
         h = self._hash(block_id)
@@ -174,11 +192,14 @@ class JobStore:
                         "FROM blocks WHERE hash = ? AND status IN ('done', 'kept_source') LIMIT 1", (h,))
 
     def _put(self, h: str, out: str, status: str, reason: str):
+        self._write(h, out, status, reason)
+        self.db.commit()
+
+    def _write(self, h: str, out: str, status: str, reason: str):
         self.db.execute("UPDATE blocks SET out = ?, status = ?, reason = ? WHERE hash = ? AND translatable = 1",
                         (out, status, reason, h))
         self.db.execute("INSERT OR REPLACE INTO cache (hash, out, status, reason) VALUES (?, ?, ?, ?)",
                         (h, out, status, reason))
-        self.db.commit()
 
     def redo_where(self, pattern: str) -> int:
         """Translate again the blocks whose source text or translation matches the regular expression ``pattern``
@@ -759,12 +780,13 @@ def _name_signs(text: str) -> tuple[int, float] | None:
 
 
 def translate_book(book: Book, store: JobStore, translate, *, slots: int = 1, keep_terms=(), on_progress=None,
-                   should_stop=None, made_with: dict[str, str] | None = None, terms=()) -> bool:
+                   should_stop=None, made_with: dict[str, str] | None = None, terms=(), on_phrases=None) -> bool:
     """Translate every pending block of ``book`` with ``translate(text) -> text`` and save it in ``store``.
 
     Returns True when the whole book is done, False when ``should_stop()`` asked to pause;
     work in flight is finished and saved before returning. ``made_with`` names the settings the translation
     depends on (see ``JobStore._settings``), ``terms`` the reader's glossary the translator uses.
+    ``on_phrases(done, total)`` follows the search for the styled phrases, once all is translated.
     """
     store.load(book, keep_terms, made_with, terms)
     asks = _pending_asks(book, store, keep_terms)
@@ -777,20 +799,23 @@ def translate_book(book: Book, store: JobStore, translate, *, slots: int = 1, ke
     todo = _ask_all(asks, store, translate, max(1, slots), should_stop, report)
     if not todo:
         _keep_names(book, store)
-        todo = _find_phrases(book, store, translate, max(1, slots), should_stop)
+        todo = _find_phrases(book, store, translate, max(1, slots), should_stop, on_phrases)
     return not todo
 
 
-def _find_phrases(book: Book, store: JobStore, translate, slots: int, should_stop) -> list:
+def _find_phrases(book: Book, store: JobStore, translate, slots: int, should_stop, on_phrases) -> list:
     """Look in the translations for the phrases the book sets in bold, italic or another colour; those left when
     asked to pause. A translator that cannot ``find`` leaves the text in one style."""
     find = getattr(translate, "find", None)
     todo = store.phrases_to_find(book) if find else []
+    total = len(todo)
     with ThreadPoolExecutor(max_workers=slots) as pool:
         while todo and not (should_stop and should_stop()):
             batch, todo = todo[:slots], todo[slots:]
             for asked, words in zip(batch, pool.map(lambda a: find(*a), batch), strict=True):
                 store.save_phrase(*asked, words)
+            if on_phrases:
+                on_phrases(total - len(todo), total)
     return todo
 
 

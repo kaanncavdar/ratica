@@ -74,6 +74,7 @@ class Bridge(QObject):
     """Signals emitted from worker threads; Qt delivers them on the GUI thread."""
     progress = Signal(int, int)
     stage = Signal(str, float, float)
+    making = Signal(str, int, int)
     log = Signal(str)
     done = Signal(object)
     failed = Signal(str)
@@ -144,6 +145,7 @@ class MainWindow(QMainWindow):
         self.bridge = Bridge()
         self.bridge.progress.connect(self._on_progress)
         self.bridge.stage.connect(self._on_stage)
+        self.bridge.making.connect(self._on_making)
         self.bridge.log.connect(lambda m: self.status.setText(m))
         self.bridge.done.connect(self._on_done)
         self.bridge.failed.connect(self._on_failed)
@@ -648,7 +650,7 @@ class MainWindow(QMainWindow):
         self._make_book(tr("Translation stopped"), lambda: translate_pdf(
             pdf, lang, settings, source=source, server_url=url, keep_terms=keep,
             on_progress=lambda d, t: self.bridge.progress.emit(d, t),
-            should_stop=lambda: self.pause_requested, book=book, **outputs))
+            should_stop=lambda: self.pause_requested, book=book, on_stage=self.bridge.making.emit, **outputs))
 
     def _output_choices(self) -> dict:
         """How the PDF and the EPUB are to be written, as ``service`` takes it; remembered for the next book."""
@@ -717,11 +719,13 @@ class MainWindow(QMainWindow):
         """Write the PDF and the EPUB again with the corrections, without the engine."""
         self.busy = True
         outputs = self._output_choices()
-        self.progress.setVisible(False)
+        self.progress.setVisible(True)
+        self.progress.setMaximum(0)
         self.status.setText(tr("Writing the book with your corrections…"))
         self._refresh()
         pdf, lang, book, source = self.pdf, self.target(), self.book, self.source()
-        self._make_book(tr("The book could not be written"), lambda: write_book(pdf, lang, book, source, **outputs))
+        self._make_book(tr("The book could not be written"), lambda: write_book(
+            pdf, lang, book, source, on_stage=self.bridge.making.emit, **outputs))
 
     # --- worker callbacks --------------------------------------------------------------------------------------
     def _on_progress(self, done, total):
@@ -737,6 +741,17 @@ class MainWindow(QMainWindow):
             rate = finished_now / (now - self._run_start)
             left = " · " + tr("{time} left", time=_fmt_minutes((total - done) / rate))
         self.status.setText(tr("Translated {done} of {total} parts", done=number(done), total=number(total)) + left)
+
+    def _on_making(self, stage, done, total):
+        """What goes on once every part is translated, so that a full bar does not look stuck."""
+        self.progress.setMaximum(total)  # 0: a busy indicator
+        self.progress.setValue(done)
+        if stage != "styles":
+            self.pause_button.setEnabled(False)  # seconds or minutes, with nothing to go on from later
+        text = {"styles": tr("Placing bold, italic and colour in the translation"), "pdf": tr("Writing the PDF"),
+                "epub": tr("Writing the EPUB")}[stage]
+        self.status.setText(f"{text}: {tr('{done} of {total}', done=number(done), total=number(total))}" if total
+                            else f"{text}…")
 
     def _on_stage(self, stage, done, total):
         if total > 1:
@@ -784,8 +799,15 @@ class MainWindow(QMainWindow):
         self.setup_button.setEnabled(True)  # to try again, or once the downloads are deleted
         self._refresh()
 
+    def _still_bar(self, full: bool):
+        """The bar stops: it was moving with no end known while the files were written (``_on_making``)."""
+        self.progress.setMaximum(max(self.progress.maximum(), 1))
+        if full:
+            self.progress.setValue(self.progress.maximum())
+
     def _on_translated(self, result: dict):
         self.busy = False
+        self._still_bar(result["finished"])
         self.pause_button.setVisible(False)
         self.result = result
         if result["finished"]:
@@ -806,6 +828,7 @@ class MainWindow(QMainWindow):
     def _on_failed(self, message):
         """The translation, or the reading of a scan, stopped."""
         self.busy = False
+        self._still_bar(False)
         self.pause_button.setVisible(False)
         self.status.setText(message)
         if self.book is None:

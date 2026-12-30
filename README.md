@@ -165,7 +165,8 @@ This fork translates chess books without touching a single move.
 - **Correcting the translation**: *Correct text…* in the app shows each text beside its original, with its place on
   the page. Search it, or list only what is to check (texts left in the original, corrections that lost a move);
   what you write is saved as you go and stays when the book is translated again. *Write the book again* makes the
-  PDF and the EPUB with your corrections in a moment, without the AI model.
+  PDF and the EPUB with your corrections in a moment, without the AI model. *Replace…* changes a word or a phrase in
+  the whole translation at once, with the capitals each place had, and can be undone; no move is changed.
 - **Suspect moves**: in a scanned book, *Correct text…* also lists the moves that cannot be played where they stand
   while one spelled almost like them can, and the moves after it too: "♗h5 cannot be played here; ♗b5 can". One click
   puts the suggestion in; nothing changes by itself. In 192 pages of 12 books, printed badly on purpose and read with

@@ -44,6 +44,12 @@ def _progress_printer():
     return show
 
 
+def _print_stage(stage: str, done: int, total: int):
+    text = {"styles": "Placing bold, italic and colour", "pdf": "Writing the PDF", "epub": "Writing the EPUB"}[stage]
+    start = "\n" if done <= 1 else ""  # on a line of its own
+    print(f"{start}\r{text}{f' {done}/{total}' if total else '...'}   ", end="", file=sys.stderr, flush=True)
+
+
 def _download_printer():
     def show(stage, done, total):
         if total > 1:
@@ -141,7 +147,7 @@ def translate_command(a) -> int:
     settings = _settings(a, book)
     try:
         result = translate_pdf(pdf, a.to, settings, out_dir=a.out, source=source, server_url=a.server_url,
-                               keep_terms=keep, on_progress=_progress_printer(), reflow_pdf=a.reflow,
+                               keep_terms=keep, on_progress=_progress_printer(), on_stage=_print_stage, reflow_pdf=a.reflow,
                                notation_style=a.notation, diagram_font=a.diagram_font or "", ocr=not a.no_ocr,
                                diagram_frame=a.diagram_frame, diagram_coordinates=not a.no_diagram_coordinates,
                                book=book, review=a.review, redo_where=a.redo_where or "")

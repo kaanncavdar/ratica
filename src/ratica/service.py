@@ -9,6 +9,7 @@ import json
 import os
 import shutil
 import time
+from functools import partial
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
@@ -217,7 +218,7 @@ def translate_pdf(pdf, lang: str, settings: Settings | None = None, out_dir=None
                   server_url: str | None = None, keep_terms=(), on_progress=None, should_stop=None,
                   reflow_pdf: bool = False, notation_style: str = "original", diagram_font: str = "",
                   ocr: bool = True, diagram_frame: str = "double", diagram_coordinates: bool = True,
-                  book: Book | None = None, review=None, redo_where: str = "") -> dict:
+                  book: Book | None = None, review=None, redo_where: str = "", on_stage=None) -> dict:
     """Translate one PDF. Returns {"finished", "pdf", "epub", "seconds"}; paused jobs resume on the next call.
 
     The PDF keeps the original page layout unless ``reflow_pdf`` asks for a newly typeset book;
@@ -235,6 +236,8 @@ def translate_pdf(pdf, lang: str, settings: Settings | None = None, out_dir=None
     (see ``JobStore.apply_review``), and the outputs are written again without the engine if nothing else is left.
     ``redo_where``, a regular expression, translates again the blocks whose text or translation matches it (see
     ``JobStore.redo_where``): a book already translated otherwise never changes, its translations kept by hash.
+    ``on_stage(stage, done, total)`` tells what is done once all is translated: "styles" (looking for the phrases in
+    bold, italic or colour), "pdf" (with its pages, or 0 of 0) and "epub".
     """
     board = _board(diagram_font, diagram_frame, diagram_coordinates)
     pdf = Path(pdf)
@@ -259,7 +262,8 @@ def translate_pdf(pdf, lang: str, settings: Settings | None = None, out_dir=None
 
     def run(url, slots):
         return translate_book(book, store, make_translator(url, source, lang), slots=slots, keep_terms=keep_terms,
-                              on_progress=on_progress, should_stop=should_stop, made_with=made, terms=terms)
+                              on_progress=on_progress, should_stop=should_stop, made_with=made, terms=terms,
+                              on_phrases=partial(on_stage, "styles") if on_stage else None)
 
     finished = _run_engine(run, settings, server_url, bool(to_ask or store.phrases_to_find(book)), work)
     result = {"finished": finished, "pdf": None, "epub": None, "report": None, "pairs": None,
@@ -267,13 +271,13 @@ def translate_pdf(pdf, lang: str, settings: Settings | None = None, out_dir=None
     if finished:
         _learn(settings, sum(count_words(src) for src in to_ask), result["seconds"])
         _write_outputs(book, store, result, out_dir / f"{name}.{lang}", source, lang, notation_style,
-                       reflow_pdf or book.scanned, board)
+                       reflow_pdf or book.scanned, board, on_stage)
     return result
 
 
 def write_book(pdf, lang: str, book: Book, source: str = "en", out_dir=None, reflow_pdf: bool = False,
                notation_style: str = "original", diagram_font: str = "", diagram_frame: str = "double",
-               diagram_coordinates: bool = True) -> dict:
+               diagram_coordinates: bool = True, on_stage=None) -> dict:
     """Write the outputs of a translated book again, from the translations saved in its job as they are (corrected
     in the window, say): no engine, and nothing is translated again, whatever the settings are now. ``source``
     counts only for a job that did not record its language. The rest is as in ``translate_pdf``."""
@@ -290,7 +294,8 @@ def write_book(pdf, lang: str, book: Book, source: str = "en", out_dir=None, ref
             diagram_ocr.read_book(book)
         result = {"finished": True, "pdf": None, "epub": None, "report": None, "pairs": None, "seconds": 0.0}
         _write_outputs(book, store, result, out_dir / work.name.removesuffix(".ratica"),
-                       store.source_language() or source, lang, notation_style, reflow_pdf or book.scanned, board)
+                       store.source_language() or source, lang, notation_style, reflow_pdf or book.scanned, board,
+                       on_stage)
     finally:
         store.close()
     result["seconds"] = time.monotonic() - t0
@@ -338,10 +343,19 @@ def _learn(settings: Settings | None, new_words: int, seconds: float):
         save_settings(learn_speed(settings, new_words, seconds))
 
 
+def _drop(path: Path):
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:  # still held by the writer that failed
+        pass
+
+
 def _write_outputs(book: Book, store: JobStore, result: dict, stem: Path, source: str, lang: str,
-                   notation_style: str, reflow: bool, board):
+                   notation_style: str, reflow: bool, board, on_stage=None):
     """The PDF, the EPUB, the pairs and the review report, named ``stem`` + their suffix, into ``result``. A file
-    that cannot be written does not cost the others; then OutputNotWritten names it."""
+    that cannot be written does not cost the others; then OutputNotWritten names it. Each is written beside its place
+    and put there whole: a program closed half way leaves the file of before, not one that does not open."""
+    tell = on_stage or (lambda *_: None)
     saved = store.translations()
     translations = contract_all(localise_all(saved, notation_style, source, lang), lang)
     runs = styles.of_book(book, saved, translations, store.phrases())
@@ -352,15 +366,21 @@ def _write_outputs(book: Book, store: JobStore, result: dict, stem: Path, source
 
     def write(kind: str, suffix: str, make):
         path = stem.with_name(stem.name + suffix)
+        half = stem.with_name(f"{stem.name}.writing{suffix}")
         try:
-            result[kind] = make(path)
+            make(half)
+            os.replace(half, path)
+            result[kind] = path
         except Exception as e:
             failed.append((path, e))
+            _drop(half)
 
+    tell("pdf", 0, 0)
     if reflow:  # a scan's words are pixels: writing over them would leave them there
         write("pdf", ".pdf", lambda p: write_pdf(book, translations, p, lang=lang, board=board, runs=runs))
     else:
-        write("pdf", ".pdf", lambda p: write_layout_pdf(book, translations, p, unplaced, runs))
+        write("pdf", ".pdf", lambda p: write_layout_pdf(book, translations, p, unplaced, runs, partial(tell, "pdf")))
+    tell("epub", 0, 0)
     write("epub", ".epub", lambda p: write_epub(book, translations, p, lang=lang, board=board, runs=runs))
     # The pairs for the PGN Tradutor Pro, its moves in each language's letters (see ``pairs``).
     reviewed = store.reviewed()
