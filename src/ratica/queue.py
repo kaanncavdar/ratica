@@ -97,6 +97,9 @@ class JobStore:
         self.db.executemany("DELETE FROM blocks WHERE id = ?", stale)
         # Untranslatable blocks (code) are final as they are.
         self.db.execute("UPDATE blocks SET out = src, status = 'done' WHERE translatable = 0 AND status = 'pending'")
+        # A text translated before, whatever its block was: from here on, pending is what the engine is needed for.
+        self.db.execute("UPDATE blocks SET out = cache.out, status = cache.status, reason = cache.reason FROM cache "
+                        "WHERE cache.hash = blocks.hash AND blocks.status = 'pending'")
         self.db.commit()
 
     def _settings(self, made_with: dict[str, str]):
@@ -114,9 +117,6 @@ class JobStore:
 
     def pending(self) -> list[tuple[str, str, str]]:
         return self.db.execute("SELECT id, hash, src FROM blocks WHERE status = 'pending' ORDER BY id").fetchall()
-
-    def done_for_hash(self, h: str):
-        return self.db.execute("SELECT out, status, reason FROM cache WHERE hash = ?", (h,)).fetchone()
 
     def save(self, ids, out: str, status: str, reason: str = ""):
         self.db.executemany("UPDATE blocks SET out = ?, status = ?, reason = ? WHERE id = ?",
@@ -204,7 +204,10 @@ class JobStore:
     def redo_where(self, pattern: str) -> int:
         """Translate again the blocks whose source text or translation matches the regular expression ``pattern``
         (a wrong form the model used, a notation it did not know): they go back to pending and out of the cache.
-        A reviewer's translation stays. How many blocks were sent back."""
+        A reviewer's translation stays. How many blocks were sent back: none when this same pattern is still being
+        redone (``redone`` was not reached), or a book paused would start over each time."""
+        if self.db.execute("SELECT 1 FROM job WHERE key = 'redoing' AND value = ?", (pattern,)).fetchone():
+            return 0
         found = re.compile(pattern)
         rows = self.db.execute("SELECT id, hash, src, out FROM blocks WHERE translatable = 1 "
                                "AND status IN ('done', 'kept_source')").fetchall()
@@ -212,8 +215,14 @@ class JobStore:
         self.db.executemany("UPDATE blocks SET out = NULL, status = 'pending', reason = '' WHERE id = ?",
                             [(i,) for i, _ in redo])
         self.db.executemany("DELETE FROM cache WHERE hash = ? AND status != 'reviewed'", [(h,) for _, h in redo])
+        self.db.execute("INSERT OR REPLACE INTO job (key, value) VALUES ('redoing', ?)", (pattern,))
         self.db.commit()
         return len(redo)
+
+    def redone(self):
+        """The book is translated to its end: ``redo_where`` starts anew."""
+        self.db.execute("DELETE FROM job WHERE key = 'redoing'")
+        self.db.commit()
 
     def reviewed(self) -> set[str]:
         """The blocks whose translation came from a review."""
@@ -296,7 +305,8 @@ def looks_like_translation(src: str, out: str) -> bool:
     return len(out) <= MAX_GROWTH * letters(src) + 40
 
 
-OPENING_QUOTES, CLOSING_QUOTES = "“\"‘«„", "”\"’»“"
+OPENING_QUOTES, CLOSING_QUOTES = "“\"‘«„「『", "”\"’»“」』"
+WIDE = {"(": "（", "[": "［"}  # as Chinese and Japanese write them
 
 
 def _clean(src: str, out: str) -> str:
@@ -327,7 +337,7 @@ def _quotes_kept(src: str, out: str) -> str:
     if src[:1] in OPENING_QUOTES and out[0] not in OPENING_QUOTES:
         out = src[0] + out
     # “I lose.” → “Eu perco”.: the mark closes the quotation before its full stop, as the target language writes it.
-    if src[-1:] in CLOSING_QUOTES and out.rstrip(".!?…")[-1:] not in CLOSING_QUOTES:
+    if src[-1:] in CLOSING_QUOTES and out.rstrip(".!?…。！？")[-1:] not in CLOSING_QUOTES:
         out = out + src[-1]
     return out
 
@@ -336,7 +346,7 @@ def _ends_kept(src: str, out: str) -> str:
     # "Tablas." → "Empate": a short text loses its full stop; "(rodeo)" → "flanqueamento": its brackets.
     if src[-1:] in ".!?" and out[-1].isalnum() and ord(out[-1]) < LETTERS_WITH_STOPS:
         out = out + src[-1]
-    if _enclosed(src) and out[0] != src[0]:
+    if _enclosed(src) and out[0] not in (src[0], WIDE.get(src[0])):
         out = src[0] + out + src[-1]
     return out
 
@@ -746,14 +756,17 @@ def _in_tables(book: Book) -> set[str]:
 
 
 def _keep_names(book: Book, store: JobStore) -> None:
-    """In an index of players the few surnames that are also words ("Duke", "Baron") stay as the others did."""
+    """In an index of players the few surnames that are also words ("Duke", "Baron") stay as the others did; a
+    reader's correction stays too."""
     pages = _name_rows(book)
     done = store.translations()
+    reviewed = store.reviewed()
     for (_, enough, share), rows in pages.items():
         changed = [b for b in rows if done.get(b.id, b.text) != b.text]
         if len(rows) >= enough and len(rows) - len(changed) >= share * len(rows):
             for b in changed:
-                store.save([b.id], b.text, "done")
+                if b.id not in reviewed:
+                    store.save([b.id], b.text, "done")
 
 
 def _name_rows(book: Book) -> dict[tuple, list]:
@@ -861,14 +874,10 @@ class _Asks:
 
 
 def _pending_asks(book: Book, store: JobStore, keep_terms) -> _Asks:
-    """Group pending blocks by source text; reuse anything already translated."""
+    """Group pending blocks by source text."""
     asks = _Asks(book, keep_terms)
     for block_id, h, src in store.pending():
-        prior = store.done_for_hash(h)
-        if prior:
-            store.save([block_id], *prior)
-        else:
-            asks.add(block_id, h, src)
+        asks.add(block_id, h, src)
     return asks
 
 

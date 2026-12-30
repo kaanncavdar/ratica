@@ -383,6 +383,8 @@ def test_only_the_paragraphs_that_match_are_translated_again(tmp_path, monkeypat
     assert asked == []
     service.translate_pdf(pdf, "pt", server_url="http://x", source="en", ocr=False, redo_where="BISHOP")
     assert asked == ["The bishop pair is strong."]  # found in the translation
+    service.translate_pdf(pdf, "pt", server_url="http://x", source="en", ocr=False, redo_where="BISHOP")
+    assert len(asked) == 2  # it had been finished: asked for again, it is done again
 
 
 def test_a_reviewed_paragraph_is_not_translated_again(tmp_path):
@@ -412,3 +414,51 @@ def test_a_job_whose_record_was_cut_off_is_taken_up_again(tmp_path):
     d = work_dir(pdf, tmp_path, "pt")
     (d / OWNER_FILE).write_text("", encoding="utf-8")  # the computer went off while it was written
     assert job_dir(pdf, tmp_path, "pt") == d
+
+
+def test_a_styled_phrase_left_to_find_starts_the_engine(tmp_path, monkeypatch):
+    """A term added to the glossary and taken out again: the texts came back from the cache after it was decided that
+    no engine was needed, and their phrases in bold were asked of no server ("Invalid URL")."""
+    import pymupdf
+    from ratica import service, terms
+    pdf = tmp_path / "book.pdf"
+    with pymupdf.open() as doc:
+        page, x = doc.new_page(), 72
+        for text, font in (("The first line speaks about ", "helv"), ("quiet strength", "hebo"),
+                           (" in every outpost.", "helv")):
+            page.insert_text((x, 100), text, fontname=font, fontsize=11)
+            x += pymupdf.get_text_length(text, font, 11)
+        doc.save(pdf)
+    started = []
+
+    class FakeEngine:
+        url = "http://engine"
+
+        def __init__(self, *a, **k):
+            started.append(self)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            pass
+
+    def translator(url, source, target):
+        end = "posto avançado" if terms.load(source, target) else "casa forte"
+
+        def translate(text):
+            return f"A primeira linha fala da força silenciosa em cada {end}."
+
+        def find(text, translation, phrase):
+            assert url, "asked with no engine running"
+            return "força silenciosa"
+        translate.find = find
+        return translate
+
+    monkeypatch.setattr(service, "Engine", FakeEngine)
+    monkeypatch.setattr(service, "make_translator", translator)
+    settings = Settings(backend="cpu", server="s", model="m.gguf", slots=1, words_per_second=1.0, llama_build="")
+    for glossary in ([], [("outpost", "posto avançado")], []):
+        terms.save("en", "pt", glossary)
+        assert service.translate_pdf(pdf, "pt", settings, ocr=False)["finished"]
+    assert len(started) == 3

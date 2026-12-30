@@ -47,6 +47,24 @@ def test_a_term_is_found_in_any_case_with_a_short_ending_outside_kept_spans():
     assert has("国际象棋的开局阶段", ("开局", "abertura"))
 
 
+def test_a_term_is_found_whatever_the_case_of_the_turkish_i():
+    for term, text in (("vezir", "VEZİR oynar"), ("İyi hamle", "iyi hamle"), ("ışık", "IŞIK"), ("Straße", "STRASSE")):
+        found = terms._pattern(term).search(text) is not None
+        assert bool(terms.terms_in(text, [(term, "x")])) == found, term
+    assert terms.terms_in("VEZİR oynar", [("vezir", "queen")])
+
+
+def test_a_big_glossary_does_not_hold_the_book_up():
+    import time
+    big = [(f"term{n} of play", "x") for n in range(1000)]
+    text = " ".join(["The outpost of the knight is strong and White plays for the open file."] * 4)
+    terms.terms_in(text, big)
+    t0 = time.perf_counter()
+    for _ in range(100):
+        terms.terms_in(text, big)
+    assert time.perf_counter() - t0 < 1  # 5.5 s when each term was looked for with its pattern
+
+
 def _book(*texts):
     return Book("x.pdf", "x", [Block(f"b{n}", "paragraph", t, 1) for n, t in enumerate(texts)])
 
