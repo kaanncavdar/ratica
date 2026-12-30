@@ -23,6 +23,7 @@ import csv
 from pathlib import Path
 
 from .docmodel import Book
+from .keeplist import read_table
 from .notation import localise
 
 CSV_HEADERS = ["original_comment", "translated_comment", "source_language", "target_language", "verified"]
@@ -39,14 +40,15 @@ def original_key(text: str, source: str) -> str:
 
 def read_reviewed(path) -> dict[str, str]:
     """{original: translation} of a reviewed pairs CSV (the columns of ``CSV_HEADERS``), moves in each language's
-    letters as ``collect`` wrote them."""
-    with open(path, encoding="utf-8-sig", newline="") as handle:
-        rows = csv.DictReader(handle)
-        missing = {"original_comment", "translated_comment"} - set(rows.fieldnames or ())
-        if missing:
-            raise ValueError(f"{path}: not a pairs CSV (no column {', '.join(sorted(missing))})")
-        return {_clean(r["original_comment"]): _clean(r["translated_comment"]) for r in rows
-                if r["original_comment"].strip() and r["translated_comment"].strip()}
+    letters as ``collect`` wrote them; as a spreadsheet saves it too (";" between the columns, a Windows encoding,
+    .xlsx). ``ValueError`` when it is no such table."""
+    heading, *rows = read_table(path) or [[]]
+    missing = {"original_comment", "translated_comment"} - set(heading)
+    if missing:
+        raise ValueError(f"{path}: not a pairs CSV (no column {', '.join(sorted(missing))})")
+    columns = heading.index("original_comment"), heading.index("translated_comment")
+    pairs = ([_clean(row[n]) if n < len(row) else "" for n in columns] for row in rows)
+    return {original: translation for original, translation in pairs if original and translation}
 
 
 def collect(book: Book, translations: dict[str, str], source: str = "en", target: str = "pt") -> list[tuple[str, str]]:

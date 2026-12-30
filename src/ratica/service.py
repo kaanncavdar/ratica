@@ -24,7 +24,7 @@ from .contractions import contract_all
 from .notation import localise_all
 from . import pairs as translation_pairs
 from . import terms as own_terms
-from .queue import JobStore, translate_book
+from .queue import JobStore, TextRefused, translate_book
 from .render import write_epub, write_pdf
 from .report import write_report
 from .tune import measure
@@ -113,7 +113,7 @@ def prepare(on_progress=None, should_stop=None, log=print) -> Settings:
             result = measure(cfg, log_path=paths.logs_dir() / f"speedtest-{backend}.log",
                              on_step=lambda k, wps: log(f"  {k} at once: {wps:.1f} words/s"))
             progress("speed test", 1, 1)
-        except (RuntimeError, TimeoutError, OSError) as e:
+        except (RuntimeError, TimeoutError, OSError, TextRefused) as e:  # refused: it runs, but writes nonsense
             log(f"{backend} did not work ({e}); trying the next option")
             last_error = e
             continue
@@ -143,15 +143,17 @@ def downloads_size() -> int:
     return sum(f.stat().st_size for p in _downloads() for f in _files(p))
 
 
-def remove_downloads():
-    """Delete the engine and model (setup downloads them again when needed). Logs are kept for bug reports;
-    translated books and their saved progress live next to the PDFs and are not touched."""
+def remove_downloads() -> list[Path]:
+    """Delete the engine and model (setup downloads them again when needed); the files that could not be, in use by
+    another program. Logs are kept for bug reports; translated books and their saved progress live next to the PDFs
+    and are not touched."""
     for p in _downloads():
         if p.is_dir():
             shutil.rmtree(p, ignore_errors=True)
         else:
-            p.unlink(missing_ok=True)
+            _drop(p)
     paths.config_path().unlink(missing_ok=True)
+    return [f for p in _downloads() for f in _files(p)]
 
 
 class OutputNotWritten(OSError):
@@ -343,6 +345,20 @@ def _model_name(settings: Settings | None) -> str:
     return Path(settings.model).name if settings and settings.model else ""
 
 
+def saved_ids(pdf: Path, out_dir: Path, source: str, lang: str, settings: Settings | None) -> set[str]:
+    """The blocks of ``pdf`` whose saved translation counts with these settings: with another source language,
+    glossary or model than theirs, all but a reviewer's are translated anew."""
+    db = job_dir(pdf, out_dir, lang) / "job.sqlite"
+    if not db.exists():
+        return set()
+    store = JobStore(db)
+    try:
+        return store.reviewed() if store.made_otherwise(made_with(source, lang, _model_name(settings))) else set(
+            store.translations())
+    finally:
+        store.close()
+
+
 def _run_engine(run, settings: Settings | None, server_url: str | None, needed: bool, work: Path) -> bool:
     """``run(url, slots)`` on the server given, on none when nothing is left to ask, or on the installed engine."""
     if server_url:
@@ -356,13 +372,14 @@ def _run_engine(run, settings: Settings | None, server_url: str | None, needed: 
 def _learn(settings: Settings | None, new_words: int, seconds: float):
     """Learn this computer's real speed from whole books run on the installed engine."""
     if settings and settings.llama_build and new_words >= LEARN_MIN_WORDS:
-        save_settings(learn_speed(settings, new_words, seconds))
+        saved = load_settings() or settings  # what this run alone was given (--slots) is not kept
+        save_settings(learn_speed(saved, new_words, seconds))
 
 
 def _drop(path: Path):
     try:
         path.unlink(missing_ok=True)
-    except OSError:  # still held by the writer that failed
+    except OSError:  # held by another program, or by the writer that failed
         pass
 
 

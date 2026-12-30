@@ -1,5 +1,7 @@
 import csv
 
+import pytest
+
 from ratica import pairs, service
 from ratica.docmodel import Block, Book, Part
 
@@ -59,3 +61,15 @@ def test_a_line_of_moves_alone_is_not_a_pair():
     # The model returns it unchanged; only the piece letters would make the two sides differ.
     book = Book("b.pdf", "Book", [_block(1, "paragraph", "46.hxg5† Kxg5 47.Na7 Rc4")])
     assert pairs.collect(book, {"b1": "46.hxg5† Kxg5 47.Na7 Rc4"}, "en", "pt") == []
+
+
+@pytest.mark.parametrize("encoding, delimiter", [("utf-8-sig", ","), ("cp1252", ";"), ("utf-8", ";"),
+                                                 ("utf-16", "\t")])
+def test_a_review_saved_by_a_spreadsheet_is_read(tmp_path, encoding, delimiter):
+    """Excel in Brazil writes ";" between the columns, and may drop the empty cells at the end of a row."""
+    path = tmp_path / "review.csv"
+    with open(path, "w", encoding=encoding, newline="") as f:
+        writer = csv.writer(f, delimiter=delimiter)
+        writer.writerows([pairs.CSV_HEADERS, ["Black resigned; White, too.", "As pretas\nabandonaram; é."],
+                          ["Left out."]])
+    assert pairs.read_reviewed(path) == {"Black resigned; White, too.": "As pretas abandonaram; é."}

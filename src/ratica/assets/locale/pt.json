@@ -25,6 +25,7 @@
   "Downloaded engine and model: {size} GB": "Motor e modelo baixados: {size} GB",
   "delete": "apagar",
   "Delete the translation engine and AI model Ratica downloaded ({size} GB)?\n\nYour PDFs and translated books are not affected. Ratica downloads the files again the next time you set it up.": "Apagar o motor de tradução e o modelo de IA que o Ratica baixou ({size} GB)?\n\nSeus PDFs e livros traduzidos não são afetados. O Ratica baixa os arquivos de novo na próxima preparação.",
+  "Some files are in use and could not be deleted. Close the other Ratica windows and delete the downloads again.": "Alguns arquivos estão em uso e não puderam ser apagados. Feche as outras janelas do Ratica e apague os arquivos baixados de novo.",
   "No book chosen": "Nenhum livro escolhido",
   "Choose PDF…": "Escolher PDF…",
   "Choose a PDF": "Escolher um PDF",

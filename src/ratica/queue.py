@@ -106,14 +106,18 @@ class JobStore:
         """Translations made with other settings (another source language, glossary or model) are made again.
         A setting not known ("", the model of a server started elsewhere) changes nothing, nor does one that the
         job did not record (a job saved before its settings were recorded keeps its translations)."""
-        known = {k: v for k, v in made_with.items() if v}
-        saved = dict(self.db.execute("SELECT key, value FROM job").fetchall())
-        if any(saved.get(k, v) != v for k, v in known.items()):  # a reviewer's translation stays
+        if self.made_otherwise(made_with):  # a reviewer's translation stays
             self.db.execute("DELETE FROM cache WHERE status != 'reviewed'")
             self.db.execute("DELETE FROM machine")
             self.db.execute("UPDATE blocks SET out = NULL, status = 'pending', reason = '' "
                             "WHERE translatable = 1 AND status != 'reviewed'")
-        self.db.executemany("INSERT OR REPLACE INTO job (key, value) VALUES (?, ?)", known.items())
+        self.db.executemany("INSERT OR REPLACE INTO job (key, value) VALUES (?, ?)",
+                            [(k, v) for k, v in made_with.items() if v])
+
+    def made_otherwise(self, made_with: dict[str, str]) -> bool:
+        """The job's translations were made with other settings than these (see ``_settings``)."""
+        saved = dict(self.db.execute("SELECT key, value FROM job").fetchall())
+        return any(v and saved.get(k, v) != v for k, v in made_with.items())
 
     def pending(self) -> list[tuple[str, str, str]]:
         return self.db.execute("SELECT id, hash, src FROM blocks WHERE status = 'pending' ORDER BY id").fetchall()
