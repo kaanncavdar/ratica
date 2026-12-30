@@ -14,13 +14,13 @@ import sys
 import time
 from pathlib import Path
 
-from . import __version__, boardfonts, diagram_ocr, glyph_ocr, hardware, keeplist, lifeline, paths, textocr
+from . import __version__, boardfonts, diagram_ocr, glyph_ocr, hardware, keeplist, lifeline, pairs, paths, textocr
 from .detect import detect_language
 from .engine import LANGUAGES, language_name
 from .extract import extract
 from .notation import NOTATION_STYLES
-from .service import (OutputNotWritten, Settings, book_estimate, load_settings, prepare, translate_pdf,
-                      unreadable)
+from .service import (OutputNotWritten, Settings, book_estimate, load_settings, prepare, saved_ids,
+                      translate_pdf, unreadable)
 
 
 def _err(msg, end="\n"):
@@ -144,7 +144,7 @@ def translate_command(a) -> int:
     if source == a.to:
         _err(f"error: the book is already in {language_name(source)} (if it is not, give its language with --source)")
         return 2
-    settings = _settings(a, book)
+    settings = _settings(a, book, pdf, source)
     try:
         result = translate_pdf(pdf, a.to, settings, out_dir=a.out, source=source, server_url=a.server_url,
                                keep_terms=keep, on_progress=_progress_printer(), on_stage=_print_stage, reflow_pdf=a.reflow,
@@ -169,8 +169,11 @@ def _problem(a, pdf: Path) -> str | None:
 def _option_problem(a) -> str | None:
     if bool(a.llama_server) != bool(a.model):
         return "--llama-server and --model go together: the engine's program and the model it runs"
-    if a.review and not Path(a.review).exists():
-        return f"{a.review} not found"
+    if a.review:
+        try:
+            pairs.read_reviewed(a.review)
+        except ValueError as e:
+            return str(e)
     if a.redo_where:
         try:
             re.compile(a.redo_where)
@@ -214,7 +217,7 @@ def _source(a, book) -> str:
     return source
 
 
-def _settings(a, book) -> Settings:
+def _settings(a, book, pdf: Path, source: str) -> Settings:
     """The engine: a server of its own (--server-url), one given (--llama-server, --model), or Ratica's."""
     if a.server_url:
         return Settings("external", "", "", a.slots or 1, 0, "")
@@ -223,7 +226,8 @@ def _settings(a, book) -> Settings:
     settings = _ready_settings()
     if a.slots:
         settings.slots = a.slots
-    minutes = book_estimate(book, settings) / 60
+    done = saved_ids(pdf, Path(a.out) if a.out else pdf.parent, source, a.to, settings)
+    minutes = book_estimate(book, settings, done) / 60
     _err(f"Estimated time on this computer: about {max(1, round(minutes))} min")
     return settings
 

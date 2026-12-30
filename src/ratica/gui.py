@@ -23,7 +23,7 @@ from .i18n import number, said, tr, use
 from .keeplist import FILE_TYPES, KeepListError, parse_text, read_file, unique
 from .queue import JobStore
 from .service import (book_estimate, downloads_size, job_dir, load_settings, outputs_made, prepare,
-                      remove_downloads, translate_pdf, unreadable, write_book)
+                      remove_downloads, saved_ids, translate_pdf, unreadable, write_book)
 
 ISSUES_URL = "https://github.com/kaanncavdar/ratica/issues"
 
@@ -441,9 +441,12 @@ class MainWindow(QMainWindow):
                                "next time you set it up.", size=number(size, 1)))
         if answer != QMessageBox.StandardButton.Yes:
             return
-        remove_downloads()
+        left = remove_downloads()
         self.settings = load_settings()
         self._refresh()
+        if left:
+            QMessageBox.warning(self, "Ratica", tr("Some files are in use and could not be deleted. Close the other "
+                                                   "Ratica windows and delete the downloads again."))
 
     def _refresh(self):
         self._refresh_storage()
@@ -458,7 +461,8 @@ class MainWindow(QMainWindow):
         self.choose_button.setEnabled(not self.busy)
         self._refresh_outputs(same)
         self._refresh_glossary(same)
-        self._refresh_estimate(same, empty, done)
+        counts = saved_ids(self.pdf, self.pdf.parent, self.source(), self.target(), self.settings) if done else done
+        self._refresh_estimate(same, empty, counts)
 
     def _refresh_outputs(self, same: bool):
         """The buttons that open what a translation into the language chosen made, now or another day."""

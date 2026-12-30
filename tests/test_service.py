@@ -266,6 +266,18 @@ def test_an_engine_that_cannot_run_falls_back_to_the_next_one(cuda_machine):
     assert service.prepare(log=lambda *a: None).backend == "vulkan"
 
 
+def test_an_engine_that_writes_nonsense_falls_back_to_the_next_one(cuda_machine):
+    from ratica import service
+    from ratica.queue import CUT_OFF, TextRefused
+    _, runs = cuda_machine
+
+    def endless():
+        raise TextRefused(CUT_OFF)
+
+    runs["cuda"] = endless
+    assert service.prepare(log=lambda *a: None).backend == "vulkan"
+
+
 @pytest.mark.parametrize("failure", [ConnectionError, InterruptedError])
 def test_a_download_that_fails_stops_setup_instead_of_choosing_a_slower_engine(cuda_machine, failure):
     """The network dropped while the CUDA engine was downloaded (or the download was stopped): setup went on to
@@ -462,3 +474,33 @@ def test_a_styled_phrase_left_to_find_starts_the_engine(tmp_path, monkeypatch):
         terms.save("en", "pt", glossary)
         assert service.translate_pdf(pdf, "pt", settings, ocr=False)["finished"]
     assert len(started) == 3
+
+
+def test_what_one_run_was_given_is_not_kept_with_the_speed_it_taught(monkeypatch, tmp_path):
+    from dataclasses import replace
+    from ratica import service
+    monkeypatch.setenv("RATICA_HOME", str(tmp_path))
+    settings = Settings(backend="cuda", server="s", model="m", slots=8, words_per_second=80.0, llama_build="b")
+    save_settings(settings)
+    service._learn(replace(settings, slots=1), service.LEARN_MIN_WORDS, 100)
+    assert load_settings() == replace(settings, real_words_per_second=20.0)
+
+
+def test_downloads_in_use_do_not_stop_the_others_from_going(tmp_path, monkeypatch):
+    from pathlib import Path
+    from ratica import paths, service
+    monkeypatch.setenv("RATICA_HOME", str(tmp_path))
+    paths.models_dir().mkdir(parents=True, exist_ok=True)
+    held, other = paths.models_dir() / "a.gguf", paths.models_dir() / "b.gguf"
+    for file in (held, other, paths.config_path()):
+        file.write_text("{}", encoding="utf-8")
+    unlink = Path.unlink
+
+    def in_use(self, *a, **k):
+        if self == held:
+            raise PermissionError("in use")
+        unlink(self, *a, **k)
+
+    monkeypatch.setattr(Path, "unlink", in_use)
+    assert service.remove_downloads() == [held]
+    assert not other.exists() and not paths.config_path().exists()

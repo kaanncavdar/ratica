@@ -1,5 +1,6 @@
 import os
 import threading
+from dataclasses import replace
 
 import pytest
 
@@ -161,7 +162,7 @@ def test_the_same_language_on_both_sides_cannot_start(qtbot, ready, book_pdf):
 def test_downloaded_files_can_be_removed_from_the_window(qtbot, ready, monkeypatch):
     removed = []
     monkeypatch.setattr(gui, "downloads_size", lambda: 5_400_000_000)
-    monkeypatch.setattr(gui, "remove_downloads", lambda: removed.append(True))
+    monkeypatch.setattr(gui, "remove_downloads", lambda: removed.append(True) or [])
     monkeypatch.setattr(gui.QMessageBox, "question", lambda *a, **k: gui.QMessageBox.StandardButton.Yes)
     w = gui.MainWindow()
     qtbot.addWidget(w)
@@ -169,6 +170,36 @@ def test_downloaded_files_can_be_removed_from_the_window(qtbot, ready, monkeypat
     monkeypatch.setattr(gui, "load_settings", lambda: None)
     w.remove_downloads()
     assert removed and w.setup_box.isVisibleTo(w)
+
+
+def test_downloads_in_use_by_another_window_are_told(qtbot, ready, monkeypatch, tmp_path):
+    said = []
+    monkeypatch.setattr(gui, "downloads_size", lambda: 5_400_000_000)
+    monkeypatch.setattr(gui, "remove_downloads", lambda: [tmp_path / "model.gguf"])
+    monkeypatch.setattr(gui.QMessageBox, "question", lambda *a, **k: gui.QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(gui.QMessageBox, "warning", lambda parent, title, text: said.append(text))
+    w = gui.MainWindow()
+    qtbot.addWidget(w)
+    w.remove_downloads()
+    assert "in use" in said[0]
+
+
+def test_the_time_of_a_book_to_be_made_anew_is_the_whole_one(qtbot, ready, book_pdf, fake_llama):
+    """Another source language has the whole book translated again: the window said "less than a minute"."""
+    w = gui.MainWindow(server_url=fake_llama[0])
+    qtbot.addWidget(w)
+    _open(qtbot, w, book_pdf)
+    w.set_target("tr")
+    with qtbot.waitSignal(w.job_done, timeout=20000):
+        w.start_button.click()
+    w.settings = replace(READY, words_per_second=0.05)
+    w._refresh()
+    done = w.estimate.text()
+    w.set_source("de")
+    assert w.start_button.text() == "Translate" and w.estimate.text() != done
+    assert w.correct_button.isEnabled()  # what there is can still be read and corrected
+    w.set_source("en")
+    assert w.start_button.text() == "Translate again" and w.estimate.text() == done
 
 
 def test_setup_shows_each_download_and_the_speed_test(qtbot, monkeypatch):
@@ -255,7 +286,7 @@ def test_setup_can_be_run_again_after_its_downloads_are_removed(qtbot, monkeypat
     monkeypatch.setattr(Settings, "is_current", lambda self: True)
     monkeypatch.setattr(gui, "prepare", lambda **k: READY)
     monkeypatch.setattr(gui, "downloads_size", lambda: 5_400_000_000)
-    monkeypatch.setattr(gui, "remove_downloads", lambda: None)
+    monkeypatch.setattr(gui, "remove_downloads", lambda: [])
     monkeypatch.setattr(gui.QMessageBox, "question", lambda *a, **k: gui.QMessageBox.StandardButton.Yes)
     w = gui.MainWindow()
     qtbot.addWidget(w)

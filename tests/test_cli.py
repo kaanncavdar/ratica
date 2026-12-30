@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from ratica.cli import main
@@ -53,6 +55,20 @@ def test_the_first_translation_gets_ratica_ready_and_shows_the_downloads(book_pd
     assert main(args) == 0  # ready now: nothing is downloaded again
     assert "First run" not in capsys.readouterr().err
     assert used == [made, made]
+
+
+def test_the_time_told_for_a_book_begun_is_that_of_the_rest(book_pdf, tmp_path, monkeypatch, capsys):
+    from ratica import cli
+    from ratica.service import Settings
+    monkeypatch.setattr(cli, "load_settings", lambda: Settings("cpu", "s", "m.gguf", 1, 0.05, "b"))
+    monkeypatch.setattr(Settings, "is_current", lambda self: True)
+    monkeypatch.setattr(cli, "translate_pdf", lambda *a, **k: {"pdf": "a.pdf", "epub": "a.epub"})
+    told = []
+    for done in (set(), {b.id for b in cli.extract(book_pdf).blocks}):
+        monkeypatch.setattr(cli, "saved_ids", lambda *a, found=done: found)
+        assert main(["translate", str(book_pdf), "--to", "tr", "--out", str(tmp_path)]) == 0
+        told.append(re.search(r"about (\d+) min", capsys.readouterr().err).group(1))
+    assert int(told[0]) > 5 and told[1] == "1"
 
 
 def test_the_book_is_read_once(book_pdf, fake_llama, tmp_path, monkeypatch):
@@ -186,7 +202,11 @@ def test_fonts_says_what_is_missing_and_what_reads_the_pictures_of_diagrams(tmp_
 def test_a_missing_review_or_a_broken_pattern_is_a_clear_error(book_pdf, tmp_path, capsys):
     assert main(["translate", str(book_pdf), "--to", "pt", "--server-url", "http://x",
                  "--review", str(tmp_path / "nope.csv")]) == 2
-    assert "nope.csv not found" in capsys.readouterr().err
+    assert "nope.csv was not found" in capsys.readouterr().err
+    other = tmp_path / "other.csv"
+    other.write_text("a,b\n1,2\n", encoding="utf-8")
+    assert main(["translate", str(book_pdf), "--to", "pt", "--server-url", "http://x", "--review", str(other)]) == 2
+    assert "not a pairs CSV" in capsys.readouterr().err
     assert main(["translate", str(book_pdf), "--to", "pt", "--server-url", "http://x", "--redo-where", "(bispo"]) == 2
     assert "--redo-where: not a regular expression" in capsys.readouterr().err
 
