@@ -171,6 +171,7 @@ def test_an_output_that_cannot_be_written_does_not_stop_the_others(tmp_path, mon
     monkeypatch.setattr(service, "make_translator", lambda *a: lambda text: text.upper())
     pdf = _book(tmp_path / "book.pdf", "A book about the bishop pair.")
     (tmp_path / "book.pt.pdf").mkdir()  # in the way, as a PDF another program holds open is on Windows
+    (tmp_path / "book.pt.pdf" / "file").touch()  # MuPDF removes an empty folder on Linux
     with pytest.raises(service.OutputNotWritten, match=r"book\.pt\.pdf.*translate again"):
         service.translate_pdf(pdf, "pt", server_url="http://x", ocr=False)
     for written in ("book.pt.epub", "book.pt.csv", "book.pt.review.html"):
