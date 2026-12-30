@@ -6,19 +6,21 @@ import time
 import traceback
 from pathlib import Path
 
-from PySide6.QtCore import QLocale, QObject, QSettings, Qt, QUrl, Signal
+from PySide6.QtCore import QLibraryInfo, QLocale, QObject, QSettings, Qt, QTranslator, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
                                QLabel, QLineEdit,
                                QMainWindow, QMessageBox, QProgressBar, QPushButton, QVBoxLayout, QWidget)
 
-from . import __version__, boardfonts, lifeline, notation, paths, textocr
+from . import __version__, boardfonts, lifeline, notation, paths, terms, textocr
 from .corrections import CorrectionsDialog
 from .detect import detect_language
 from .docmodel import count_words
 from .engine import LANGUAGES
 from .extract import extract
-from .keeplist import FILE_FILTER, FILE_TYPES, KeepListError, parse_text, read_file, unique
+from .glossary_editor import GlossaryDialog
+from .i18n import number, said, tr, use
+from .keeplist import FILE_TYPES, KeepListError, parse_text, read_file, unique
 from .queue import JobStore
 from .service import (book_estimate, downloads_size, job_dir, load_settings, prepare, remove_downloads,
                       translate_pdf, unreadable, write_book)
@@ -62,10 +64,10 @@ QProgressBar::chunk { background: #1c6a86; border-radius: 4px; }
 def _fmt_minutes(seconds: float) -> str:
     minutes = seconds / 60
     if minutes < 1:
-        return "less than a minute"
+        return tr("less than a minute")
     if minutes < 90:
-        return f"about {round(minutes)} min"
-    return f"about {minutes / 60:.1f} hours"
+        return tr("about {n} min", n=round(minutes))
+    return tr("about {n} hours", n=number(minutes / 60, 1))
 
 
 class Bridge(QObject):
@@ -97,11 +99,13 @@ def _book_info(book, chess: bool) -> str:
     """The line under the book's name: its pages and words, whether it is a chess book, and the warnings."""
     pages = max((b.page for b in book.blocks), default=0)
     words = sum(count_words(b.text) for b in book.blocks if b.translatable)
-    info = f"{pages} page{'s' if pages != 1 else ''} · {words:,} words to translate"
+    info = (tr("{n} page", n=pages) if pages == 1 else tr("{n} pages", n=number(pages))) + " · "
+    info += tr("{n} words to translate", n=number(words))
     if chess:
-        info += " · chess book: the moves are kept as they are"
+        info += " · " + tr("chess book: the moves are kept as they are")
     # What the extraction noticed (scanned pages, a text layer from OCR) is the reader's to know too.
-    info += "".join(f"<br>⚠ {html.escape(w[:1].upper() + w[1:])}" for w in book.warnings)
+    for warning in map(said, book.warnings):
+        info += f"<br>⚠ {html.escape(warning[:1].upper() + warning[1:])}"
     return info
 
 
@@ -110,6 +114,11 @@ def _choose(combo: QComboBox, value: str) -> None:
     idx = combo.findData(value)
     if idx >= 0:
         combo.setCurrentIndex(idx)
+
+
+def _keep_filter() -> str:
+    """The files offered as a list of names."""
+    return f"{tr('Name lists')} ({' '.join('*' + t for t in FILE_TYPES)});;{tr('All files')} (*)"
 
 
 def _font_frames(name: str) -> dict | None:
@@ -149,13 +158,13 @@ class MainWindow(QMainWindow):
         title = QLabel("Ratica")
         title.setObjectName("title")
         outer.addWidget(title)
-        outer.addWidget(_muted("Translate PDF books on your own computer. Nothing is uploaded."))
+        outer.addWidget(_muted(tr("Translate PDF books on your own computer. Nothing is uploaded.")))
         outer.addWidget(self._setup_card())
         outer.addWidget(self._book_card())
         outer.addWidget(self._run_card())
 
-        foot = _muted(f'Ratica {__version__} · runs entirely on this computer · '
-                      f'<a href="{ISSUES_URL}">report a problem</a>')
+        foot = _muted(f"Ratica {__version__} · {tr('runs entirely on this computer')} · "
+                      f"<a href=\"{ISSUES_URL}\">{tr('report a problem')}</a>")
         foot.setOpenExternalLinks(True)
         outer.addWidget(foot)
         self.storage = _muted()
@@ -170,10 +179,11 @@ class MainWindow(QMainWindow):
     def _setup_card(self) -> QFrame:
         """The first-run setup: download the engine and the model."""
         self.setup_box, lay = _card()
-        lay.addWidget(QLabel("<b>Get ready</b>"))
-        lay.addWidget(_muted("Ratica downloads its translation engine and AI model once (about 5–6 GB) and measures "
-                             "your computer's speed. This takes a few minutes and only happens the first time."))
-        self.setup_button = QPushButton("Download and set up")
+        lay.addWidget(QLabel(f"<b>{tr('Get ready')}</b>"))
+        lay.addWidget(_muted(tr("Ratica downloads its translation engine and AI model once (about 5–6 GB) and "
+                                "measures your computer's speed. This takes a few minutes and only happens the "
+                                "first time.")))
+        self.setup_button = QPushButton(tr("Download and set up"))
         self.setup_button.setObjectName("primary")
         self.setup_button.clicked.connect(self.run_setup)
         self.setup_progress = QProgressBar()
@@ -188,24 +198,25 @@ class MainWindow(QMainWindow):
         """The book chosen and what to make of it: the languages, the names kept, the chess choices, the PDF."""
         book_box, lay = _card()
         row = QHBoxLayout()
-        self.book_name = QLabel("<b>No book chosen</b>")
-        choose = QPushButton("Choose PDF…")
+        self.book_name = QLabel(f"<b>{tr('No book chosen')}</b>")
+        choose = QPushButton(tr("Choose PDF…"))
         choose.clicked.connect(self.choose_pdf)
         row.addWidget(self.book_name, 1)
         row.addWidget(choose)
         lay.addLayout(row)
-        self.book_info = _muted("Drop a PDF on this window or choose one.")
+        self.book_info = _muted(tr("Drop a PDF on this window or choose one."))
         lay.addWidget(self.book_info)
 
         grid = QGridLayout()
         self._language_rows(grid)
         self._keep_rows(grid)
+        self._glossary_row(grid)
         self._chess_rows(grid)
         self.pdf_kind = QComboBox()
         for code, label in PDF_CHOICES:
-            self.pdf_kind.addItem(label, code)
-        grid.addWidget(QLabel("PDF"), 6, 0)
-        grid.addWidget(self.pdf_kind, 6, 1)
+            self.pdf_kind.addItem(tr(label), code)
+        grid.addWidget(QLabel("PDF"), 7, 0)
+        grid.addWidget(self.pdf_kind, 7, 1)
         grid.setColumnStretch(1, 1)
         lay.addLayout(grid)
         return book_box
@@ -213,8 +224,9 @@ class MainWindow(QMainWindow):
     def _language_rows(self, grid: QGridLayout):
         """The languages to translate from and to."""
         self.source_language, self.language = QComboBox(), QComboBox()
-        for n, (label, combo) in enumerate((("Translate from", self.source_language), ("Translate to", self.language))):
-            for code, name in sorted(LANGUAGES.items(), key=lambda kv: kv[1]):
+        for n, (label, combo) in enumerate(((tr("Translate from"), self.source_language),
+                                            (tr("Translate to"), self.language))):
+            for name, code in sorted((tr(name), code) for code, name in LANGUAGES.items()):
                 combo.addItem(name, code)
             combo.currentIndexChanged.connect(lambda _: self._refresh())
             grid.addWidget(QLabel(label), n, 0)
@@ -223,15 +235,15 @@ class MainWindow(QMainWindow):
     def _keep_rows(self, grid: QGridLayout):
         """The do-not-translate names: typed, and from a list file."""
         self.keep = QLineEdit()
-        self.keep.setPlaceholderText("names, separated by commas (optional)")
+        self.keep.setPlaceholderText(tr("names, separated by commas (optional)"))
         self.keep_file: Path | None = None
-        self.keep_file_button = QPushButton("From file…")
-        self.keep_file_button.setToolTip("Add a list of names from a file: text (one per line or separated by "
+        self.keep_file_button = QPushButton(tr("From file…"))
+        self.keep_file_button.setToolTip(tr("Add a list of names from a file: text (one per line or separated by "
                                          "commas), CSV, Excel (.xlsx), LibreOffice (.ods) or JSON. In a table the "
-                                         "names are read from the first column.")
+                                         "names are read from the first column."))
         self.keep_file_button.clicked.connect(self.choose_keep_file)
         self.keep_file_info = _muted()
-        self.keep_file_remove = QPushButton("Remove")
+        self.keep_file_remove = QPushButton(tr("Remove"))
         self.keep_file_remove.clicked.connect(lambda: self.set_keep_file(None))
         keep_row, keep_file_row = QHBoxLayout(), QHBoxLayout()
         keep_row.addWidget(self.keep, 1)
@@ -240,39 +252,51 @@ class MainWindow(QMainWindow):
         keep_file_row.addWidget(self.keep_file_remove)
         self.keep_file_info.setVisible(False)
         self.keep_file_remove.setVisible(False)
-        grid.addWidget(QLabel("Do not translate"), 2, 0)
+        grid.addWidget(QLabel(tr("Do not translate")), 2, 0)
         grid.addLayout(keep_row, 2, 1)
         grid.addLayout(keep_file_row, 3, 1)  # the list file, once one is chosen
+
+    def _glossary_row(self, grid: QGridLayout):
+        """The reader's own terms for the pair of languages chosen."""
+        self.glossary_info = _muted()
+        self.glossary_button = QPushButton(tr("Edit…"))
+        self.glossary_button.setToolTip(tr("Say how a term is to be translated, in all your books"))
+        self.glossary_button.clicked.connect(self.open_glossary)
+        row = QHBoxLayout()
+        row.addWidget(self.glossary_info, 1)
+        row.addWidget(self.glossary_button)
+        grid.addWidget(QLabel(tr("Glossary")), 4, 0)
+        grid.addLayout(row, 4, 1)
 
     def _chess_rows(self, grid: QGridLayout):
         """The notation and the diagrams of a chess book, hidden until one is opened."""
         self.notation = QComboBox()
         for code, label in NOTATION_CHOICES:
-            self.notation.addItem(label, code)
-        self.notation_label = QLabel("Chess moves")
-        grid.addWidget(self.notation_label, 4, 0)
-        grid.addWidget(self.notation, 4, 1)
+            self.notation.addItem(tr(label), code)
+        self.notation_label = QLabel(tr("Chess moves"))
+        grid.addWidget(self.notation_label, 5, 0)
+        grid.addWidget(self.notation, 5, 1)
         self.diagrams = QComboBox()
-        self.diagrams.addItem("Pictures, as in the book", PICTURES)
+        self.diagrams.addItem(tr("Pictures, as in the book"), PICTURES)
         for name in boardfonts.installed():
-            self.diagrams.addItem(f"{name} font (small files)", name)
-        self.diagrams.setToolTip("In the EPUB and the newly typeset PDF, draw the diagrams whose position can be "
-                                 "read with this chess font instead of pictures")
-        self.diagrams_label = QLabel("Diagrams")
+            self.diagrams.addItem(tr("{name} font (small files)", name=name), name)
+        self.diagrams.setToolTip(tr("In the EPUB and the newly typeset PDF, draw the diagrams whose position can be "
+                                 "read with this chess font instead of pictures"))
+        self.diagrams_label = QLabel(tr("Diagrams"))
         self.frame = QComboBox()
         for code, label in FRAME_CHOICES:
-            self.frame.addItem(label, code)
-        self.frame.setToolTip("The frame round a diagram drawn in the font; a frame the font does not draw is "
-                              "greyed out")
-        self.coordinates = QCheckBox("Coordinates")
+            self.frame.addItem(tr(label), code)
+        self.frame.setToolTip(tr("The frame round a diagram drawn in the font; a frame the font does not draw is "
+                              "greyed out"))
+        self.coordinates = QCheckBox(tr("Coordinates"))
         self.coordinates.setChecked(True)
-        self.coordinates.setToolTip("Draw a-h and 1-8 along the board, in the same frame (where the font has them)")
+        self.coordinates.setToolTip(tr("Draw a-h and 1-8 along the board, in the same frame (where the font has them)"))
         diagram_row = QHBoxLayout()
         diagram_row.addWidget(self.diagrams, 1)
         diagram_row.addWidget(self.frame)
         diagram_row.addWidget(self.coordinates)
-        grid.addWidget(self.diagrams_label, 5, 0)
-        grid.addLayout(diagram_row, 5, 1)
+        grid.addWidget(self.diagrams_label, 6, 0)
+        grid.addLayout(diagram_row, 6, 1)
         self.diagrams.currentIndexChanged.connect(self._offer_diagram_styles)
         self.frame.currentIndexChanged.connect(self._offer_diagram_styles)
         for w in self._chess_widgets():
@@ -289,28 +313,29 @@ class MainWindow(QMainWindow):
         self.status = _muted()
         lay.addWidget(self.status)
         row = QHBoxLayout()
-        self.start_button = QPushButton("Translate")
+        self.start_button = QPushButton(tr("Translate"))
         self.start_button.setObjectName("primary")
         self.start_button.clicked.connect(self._on_start_clicked)
-        self.pause_button = QPushButton("Pause")
+        self.pause_button = QPushButton(tr("Pause"))
         self.pause_button.setVisible(False)
         self.pause_button.clicked.connect(self._on_pause_clicked)
         row.addWidget(self.start_button)
         row.addWidget(self.pause_button)
-        self.correct_button = QPushButton("Correct text…")
-        self.correct_button.setToolTip("Read the translation beside the original, correct it and write the book again")
+        self.correct_button = QPushButton(tr("Correct text…"))
+        self.correct_button.setToolTip(tr("Read the translation beside the original, correct it and write the book "
+                                          "again"))
         self.correct_button.setEnabled(False)
         self.correct_button.clicked.connect(self.open_corrections)
         row.addWidget(self.correct_button)
         row.addStretch(1)
         lay.addLayout(row)
         row = QHBoxLayout()  # what was made, on a line of its own: all the buttons in one do not fit the window
-        self.open_pdf_button = QPushButton("Open PDF")
-        self.open_epub_button = QPushButton("Open EPUB")
-        self.open_folder_button = QPushButton("Show folder")
-        self.open_review_button = QPushButton("Open review")
-        self.open_review_button.setToolTip("Where the translation needs a look: text left in the original, "
-                                           "unknown fonts, each page with its blocks")
+        self.open_pdf_button = QPushButton(tr("Open PDF"))
+        self.open_epub_button = QPushButton(tr("Open EPUB"))
+        self.open_folder_button = QPushButton(tr("Show folder"))
+        self.open_review_button = QPushButton(tr("Open review"))
+        self.open_review_button.setToolTip(tr("Where the translation needs a look: text left in the original, "
+                                           "unknown fonts, each page with its blocks"))
         self.open_review_button.setEnabled(False)
         self.open_review_button.clicked.connect(lambda: self._open(self.result and self.result.get("report")))
         for b, attr in ((self.open_pdf_button, "pdf"), (self.open_epub_button, "epub")):
@@ -409,9 +434,9 @@ class MainWindow(QMainWindow):
     def remove_downloads(self):
         size = downloads_size() / 1e9
         answer = QMessageBox.question(
-            self, "Ratica", f"Delete the translation engine and AI model Ratica downloaded ({size:.1f} GB)?\n\n"
-            "Your PDFs and translated books are not affected. Ratica downloads the files again the next time "
-            "you set it up.")
+            self, "Ratica", tr("Delete the translation engine and AI model Ratica downloaded ({size} GB)?\n\n"
+                               "Your PDFs and translated books are not affected. Ratica downloads the files again the "
+                               "next time you set it up.", size=number(size, 1)))
         if answer != QMessageBox.StandardButton.Yes:
             return
         remove_downloads()
@@ -428,13 +453,26 @@ class MainWindow(QMainWindow):
         done = self._done_ids() if self.book is not None and not same else set()
         self.correct_button.setEnabled(not self.busy and any(
             b.translatable and b.id in done for b in (self.book.blocks if self.book else ())))
+        self._refresh_glossary(same)
         self._refresh_estimate(same, empty, done)
+
+    def _refresh_glossary(self, same: bool):
+        """How many terms of the reader's own count for the languages chosen; ``same``: both are one."""
+        self.glossary_button.setEnabled(not self.busy and not same)
+        try:
+            n = len(terms.load(self.source(), self.target())) if not same else 0
+        except KeepListError as e:
+            self.glossary_info.setText("⚠ " + html.escape(said(str(e))))
+            return
+        self.glossary_info.setText(tr("none of your own terms yet") if n == 0 else tr("1 term of your own") if n == 1
+                                   else tr("{n} terms of your own", n=number(n)))
 
     def _refresh_storage(self):
         """The size of the downloads, with a link to delete them (nothing while they are in use)."""
         in_use = self.busy or not self.setup_button.isEnabled()  # translating, or setup downloads them
         size = 0 if in_use or self.server_url else downloads_size()
-        self.storage.setText(f'Downloaded engine and model: {size / 1e9:.1f} GB · <a href="remove">delete</a>'
+        self.storage.setText(tr("Downloaded engine and model: {size} GB", size=number(size / 1e9, 1))
+                             + f' · <a href="remove">{tr("delete")}</a>'
                              if size else "")
 
     def _refresh_estimate(self, same: bool, empty: bool, done: set[str]):
@@ -444,33 +482,33 @@ class MainWindow(QMainWindow):
             self.estimate.setText("")
             return
         if empty:
-            self.estimate.setText("There is no text to translate in this PDF.")
+            self.estimate.setText(tr("There is no text to translate in this PDF."))
             return
         if same:
-            self.estimate.setText("Choose two different languages.")
+            self.estimate.setText(tr("Choose two different languages."))
             return
         self._refresh_start_text(done)
         if self.settings and self.settings.words_per_second:
             left = book_estimate(self.book, self.settings, done)
-            self.estimate.setText(f"<b>{_fmt_minutes(left).capitalize()}</b> on this computer")
+            self.estimate.setText(tr("{time} on this computer", time=f"<b>{_fmt_minutes(left).capitalize()}</b>"))
 
     def _refresh_start_text(self, done: set[str]):
         """Translate, Resume or Translate again, by the blocks already translated (``done``)."""
         todo = {b.id for b in self.book.blocks if b.translatable}
         if self.busy or not done:
-            self.start_button.setText("Translate")
+            self.start_button.setText(tr("Translate"))
         else:
-            self.start_button.setText("Translate again" if todo <= done else "Resume")
+            self.start_button.setText(tr("Translate again") if todo <= done else tr("Resume"))
 
     # --- actions -----------------------------------------------------------------------------------------------
     def choose_pdf(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Choose a PDF", str(Path.home()), "PDF files (*.pdf)")
+        path, _ = QFileDialog.getOpenFileName(self, tr("Choose a PDF"), str(Path.home()), f"{tr('PDF files')} (*.pdf)")
         if path:
             self.open_pdf(path)
 
     def choose_keep_file(self):
         start = str(self.keep_file.parent if self.keep_file else Path.home())
-        path, _ = QFileDialog.getOpenFileName(self, "Choose a list of names", start, FILE_FILTER)
+        path, _ = QFileDialog.getOpenFileName(self, tr("Choose a list of names"), start, _keep_filter())
         if path:
             self.set_keep_file(path)
 
@@ -483,15 +521,17 @@ class MainWindow(QMainWindow):
             try:
                 names = read_file(path)
             except KeepListError as e:
-                QMessageBox.warning(self, "Ratica", f"This list cannot be read:\n{e}")
+                QMessageBox.warning(self, "Ratica", tr("This list cannot be read:\n{error}", error=said(str(e))))
                 return False
             if not names:
-                QMessageBox.warning(self, "Ratica", f"There are no names in {Path(path).name}.")
+                QMessageBox.warning(self, "Ratica", tr("There are no names in {file}.", file=Path(path).name))
                 return False
             self.keep_file = Path(path)
             shown = ", ".join(names[:3]) + (", …" if len(names) > 3 else "")
-            self.keep_file_info.setText(f"+ {len(names):,} name{'s' if len(names) != 1 else ''} from "
-                                        f"<b>{html.escape(self.keep_file.name)}</b>: {html.escape(shown)}")
+            file = f"<b>{html.escape(self.keep_file.name)}</b>"
+            count = tr("+ 1 name from {file}", file=file) if len(names) == 1 else tr(
+                "+ {n} names from {file}", n=number(len(names)), file=file)
+            self.keep_file_info.setText(f"{count}: {html.escape(shown)}")
             self.keep_file_info.setToolTip(str(self.keep_file))
         for w in (self.keep_file_info, self.keep_file_remove):
             w.setVisible(self.keep_file is not None)
@@ -513,7 +553,7 @@ class MainWindow(QMainWindow):
         for b in (self.open_pdf_button, self.open_epub_button, self.open_review_button):
             b.setEnabled(False)
         self.book_name.setText(f"<b>{html.escape(pdf.name)}</b>")
-        self.book_info.setText("Reading the book…")
+        self.book_info.setText(tr("Reading the book…"))
         self.status.setText("")  # it was the last book's
         self.progress.setVisible(False)
         self._refresh()
@@ -545,19 +585,20 @@ class MainWindow(QMainWindow):
         """Read a scanned book's pages with Tesseract in the background, then open the copy with their text."""
         self.busy = True
         self.pause_requested = False  # a pause was of the last translation
-        self.book_info.setText(f"A scanned book with no text layer: reading its {pages} pages with Tesseract "
-                               "(only this once; the result is kept)…")
+        self.book_info.setText(tr("A scanned book with no text layer: reading its {pages} pages with Tesseract "
+                                  "(only this once; the result is kept)…", pages=pages))
         self._refresh()
         pdf = self.pdf
 
         def work():
             try:
                 textocr.readable(pdf, on_progress=lambda d, t: self.bridge.log.emit(
-                    f"Reading the scanned pages: {d} of {t}"), should_stop=lambda: self.pause_requested)
+                    tr("Reading the scanned pages: {done} of {total}", done=d, total=t)),
+                    should_stop=lambda: self.pause_requested)
                 self.bridge.done.emit(("scan", pdf))
             except Exception as e:
                 (paths.logs_dir() / "last-error.txt").write_text(traceback.format_exc(), encoding="utf-8")
-                self.bridge.failed.emit(f"The scanned pages could not be read: {e}")
+                self.bridge.failed.emit(f"{tr('The scanned pages could not be read')}: {said(str(e))}")
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -572,7 +613,7 @@ class MainWindow(QMainWindow):
                             log=lambda m: self.bridge.stage.emit(m, 0, 0))
                 self.bridge.done.emit(("setup", s))
             except Exception as e:
-                self.bridge.done.emit(("setup failed", f"Setup failed: {e}"))
+                self.bridge.done.emit(("setup failed", f"{tr('Setup failed')}: {said(str(e))}"))
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -583,7 +624,7 @@ class MainWindow(QMainWindow):
     def _on_pause_clicked(self):
         self.pause_requested = True
         self.pause_button.setEnabled(False)
-        self.status.setText("Pausing after the paragraphs in progress…")
+        self.status.setText(tr("Pausing after the paragraphs in progress…"))
 
     def start(self):
         if not self.book:
@@ -591,7 +632,8 @@ class MainWindow(QMainWindow):
         try:
             keep = self.keep_terms()  # the list file is read again: changes made to it since count
         except KeepListError as e:
-            QMessageBox.warning(self, "Ratica", f"The do-not-translate list cannot be read:\n{e}")
+            QMessageBox.warning(self, "Ratica", tr("The do-not-translate list cannot be read:\n{error}",
+                                                       error=said(str(e))))
             return
         self.busy = True
         outputs = self._output_choices()
@@ -599,11 +641,11 @@ class MainWindow(QMainWindow):
         self.progress.setVisible(True)
         self.pause_button.setVisible(True)
         self.pause_button.setEnabled(True)
-        self.status.setText("Starting the translation engine…")
+        self.status.setText(tr("Starting the translation engine…"))
         self._refresh()
         pdf, lang, source, settings, url = self.pdf, self.target(), self.source(), self.settings, self.server_url
         book = self.book  # as it was read to be shown: it is not read again
-        self._make_book("Translation stopped", lambda: translate_pdf(
+        self._make_book(tr("Translation stopped"), lambda: translate_pdf(
             pdf, lang, settings, source=source, server_url=url, keep_terms=keep,
             on_progress=lambda d, t: self.bridge.progress.emit(d, t),
             should_stop=lambda: self.pause_requested, book=book, **outputs))
@@ -631,9 +673,27 @@ class MainWindow(QMainWindow):
                 self.bridge.done.emit(("translate", make()))
             except Exception as e:
                 (paths.logs_dir() / "last-error.txt").write_text(traceback.format_exc(), encoding="utf-8")
-                self.bridge.failed.emit(f"{failure}: {e}")
+                self.bridge.failed.emit(f"{failure}: {said(str(e))}")
 
         threading.Thread(target=work, daemon=True).start()
+
+    def open_glossary(self):
+        """Edit the reader's terms for the languages chosen."""
+        try:
+            self.glossary = GlossaryDialog(self.source(), self.target(), self)
+        except KeepListError as e:
+            QMessageBox.warning(self, "Ratica", tr("This glossary cannot be read:\n{error}", error=said(str(e))))
+            return
+        self.glossary.finished.connect(self._on_glossary_closed)
+        self.glossary.open()
+
+    def _on_glossary_closed(self):
+        if self.glossary.changed:
+            self._refresh()
+            if self.book is not None and self._done_ids():
+                self.status.setText(tr("Your glossary is saved. Translate the book again to use it: only the texts "
+                                       "with the terms you changed are translated anew."))
+        self.glossary.deleteLater()
 
     def open_corrections(self):
         """Show the translation beside the original, to correct it."""
@@ -646,9 +706,11 @@ class MainWindow(QMainWindow):
         if dialog.write_asked:
             self.write_corrected()
         elif dialog.changed:
-            self.status.setText("Your corrections are saved. To put them in the PDF and the EPUB, open "
-                                "“Correct text…” and choose “Write the book again”." if dialog.complete else
-                                "Your corrections are saved. They go into the book when its translation is finished.")
+            self.status.setText(tr("Your corrections are saved. To put them in the PDF and the EPUB, open "
+                                   "“Correct text…” and choose “Write the book again”.")
+                                if dialog.complete else
+                                tr("Your corrections are saved. They go into the book when its translation is "
+                                   "finished."))
         dialog.deleteLater()
 
     def write_corrected(self):
@@ -656,10 +718,10 @@ class MainWindow(QMainWindow):
         self.busy = True
         outputs = self._output_choices()
         self.progress.setVisible(False)
-        self.status.setText("Writing the book with your corrections…")
+        self.status.setText(tr("Writing the book with your corrections…"))
         self._refresh()
         pdf, lang, book, source = self.pdf, self.target(), self.book, self.source()
-        self._make_book("The book could not be written", lambda: write_book(pdf, lang, book, source, **outputs))
+        self._make_book(tr("The book could not be written"), lambda: write_book(pdf, lang, book, source, **outputs))
 
     # --- worker callbacks --------------------------------------------------------------------------------------
     def _on_progress(self, done, total):
@@ -673,19 +735,22 @@ class MainWindow(QMainWindow):
         finished_now = done - self._run_first
         if finished_now >= 20 and done < total:
             rate = finished_now / (now - self._run_start)
-            left = f" · {_fmt_minutes((total - done) / rate)} left"
-        self.status.setText(f"Translated {done:,} of {total:,} parts{left}")
+            left = " · " + tr("{time} left", time=_fmt_minutes((total - done) / rate))
+        self.status.setText(tr("Translated {done} of {total} parts", done=number(done), total=number(total)) + left)
 
     def _on_stage(self, stage, done, total):
         if total > 1:
             self.setup_progress.setMaximum(1000)
             self.setup_progress.setValue(int(1000 * done / total))
-            self.setup_status.setText(f"Downloading the {stage}: {done / 2**30:.2f} of {total / 2**30:.2f} GB")
+            self.setup_status.setText(
+                tr("Downloading the model: {done} of {total} GB" if stage == "model" else
+                   "Downloading the engine: {done} of {total} GB", done=number(done / 2**30, 2),
+                   total=number(total / 2**30, 2)))
         elif stage == "speed test":
             self.setup_progress.setMaximum(0)  # busy indicator
-            self.setup_status.setText("Measuring this computer's speed (about a minute)…")
+            self.setup_status.setText(tr("Measuring this computer's speed (about a minute)…"))
         elif total == 0 and done == 0:
-            self.setup_status.setText(stage)
+            self.setup_status.setText(said(stage))
 
     def _on_done(self, payload):
         kind, value = payload
@@ -697,7 +762,7 @@ class MainWindow(QMainWindow):
         self.busy = False
         self.book_info.setText("")
         self._refresh()
-        QMessageBox.warning(self, "Ratica", message)
+        QMessageBox.warning(self, "Ratica", said(message))
         self.book_opened.emit(None)
 
     def _on_scan_read(self, pdf: Path):
@@ -724,14 +789,17 @@ class MainWindow(QMainWindow):
         self.pause_button.setVisible(False)
         self.result = result
         if result["finished"]:
-            pairs = " (with the translation pairs, .csv, for the PGN Tradutor Pro)" if result.get("pairs") else ""
-            self.status.setText(f"Done in {_fmt_minutes(result['seconds'])}. Saved next to the original PDF{pairs}.")
+            took = _fmt_minutes(result["seconds"])
+            self.status.setText(
+                tr("Done in {time}. Saved next to the original PDF (with the translation pairs, .csv, for the PGN "
+                   "Tradutor Pro).", time=took) if result.get("pairs") else
+                tr("Done in {time}. Saved next to the original PDF.", time=took))
             for b in (self.open_pdf_button, self.open_epub_button, self.open_folder_button):
                 b.setEnabled(True)
             self.open_review_button.setEnabled(bool(result.get("report")))
             self.settings = load_settings() or self.settings  # with the speed this book taught
         else:
-            self.status.setText("Paused. Your progress is saved; press Resume to continue.")
+            self.status.setText(tr("Paused. Your progress is saved; press Resume to continue."))
         self._refresh()
         self.job_done.emit(result)
 
@@ -746,7 +814,7 @@ class MainWindow(QMainWindow):
         self._warn(message)
 
     def _warn(self, message: str):
-        QMessageBox.warning(self, "Ratica", f"{message}\n\nDetails are in {paths.logs_dir()}")
+        QMessageBox.warning(self, "Ratica", f"{message}\n\n{tr('Details are in {folder}', folder=paths.logs_dir())}")
         self.job_done.emit(None)
 
     def _open(self, path):
@@ -783,6 +851,10 @@ def main():
     app = QApplication(sys.argv)
     app.setApplicationName("Ratica")
     app.setWindowIcon(QIcon(str(Path(__file__).parent / "assets" / "icon.png")))
+    use(QLocale.system().name())
+    qt_texts = QTranslator(app)  # the buttons of the message boxes ("Yes", "No")
+    if qt_texts.load(QLocale.system(), "qtbase", "_", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
+        app.installTranslator(qt_texts)
     app.setStyle("Fusion")
     app.setStyleSheet(STYLE)
     w = MainWindow()

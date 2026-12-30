@@ -25,8 +25,8 @@ from pathlib import Path
 
 import pymupdf
 
-from . import around, figurines, glyph_images
-from .htmltext import CSS as MOVE_CSS, text_html
+from . import around, figurines, glyph_images, sideways, styles
+from .htmltext import CSS as MOVE_CSS, STYLE_CSS, color_css, text_html
 from .docmodel import UNSPACED, Block, Book, Part
 from .pdfsave import save_compact
 
@@ -92,7 +92,7 @@ def _css(part: Part, block: Block, scale: float = 1.0, align: str = "") -> str:
     return (f"{figurines.CSS} {MOVE_CSS} {STYLE_CSS} * {{ font-family: {family}; font-size: {part.size * scale:.2f}px; "
             f"line-height: {_leading(part) * scale:.2f}px; color: {rgb}; "
             f"font-weight: {'bold' if part.bold else 'normal'}; font-style: {'italic' if part.italic else 'normal'}; "
-            f"text-indent: {part.indent:.2f}px; text-align: {align}; margin: 0; padding: 0; }}")
+            f"text-indent: {part.indent:.2f}px; text-align: {align}; margin: 0; padding: 0; }} {color_css(part.runs)}")
 
 
 _scratch = pymupdf.open()
@@ -428,7 +428,7 @@ def _inline_labels(items):
         if j is None:
             continue
         par, par_text, par_block = items[j]
-        labels[i], par = _moved_over(lab, _text_width(html.escape(lab_text), lab, lab_block) + 1, par)
+        labels[i], par = _moved_over(lab, _text_width(text_html(lab_text, "", lab.runs), lab, lab_block) + 1, par)
         items[j] = (par, par_text, par_block)
     return labels, items
 
@@ -528,12 +528,6 @@ def _wraps_onto(a: Part, b: Part, a_text: str, label: bool, right: float) -> boo
             and -1.5 * size < first.x0 - a.rect[0] < max(1.5 * size, 0.25 * last.width))
 
 
-# The style of a text written inside another (``_styled``): a class outweighs the ``*`` of ``_css``, for the element
-# and all those inside it (a move's span).
-STYLE_CSS = (".sb, .sb * { font-weight: bold; } .sn, .sn * { font-weight: normal; } "
-             ".si, .si * { font-style: italic; } .sr, .sr * { font-style: normal; }")
-
-
 def _inside(u: pymupdf.Rect, part: Part, head: bool = True) -> bool:
     """Does ``u`` lie among the lines of ``part``: in its box, not after its last line, nor before its first if it
     is the ``head`` of the joined text? The joined text is written from the left of its box: what stands before
@@ -581,11 +575,11 @@ def _joined_to_last(out: list, joined: list, bodies: dict, items, piece: tuple, 
     if not how:
         return False
     lead = a.lead if a_block.parts and joined[-1][0] is a_block.parts[0] else ""
-    head = bodies.get(len(out) - 1) or text_html(a_text, lead)
-    bodies[len(out) - 1] = f"{head} {_styled(text_html(text), a, part)}"
+    head = bodies.get(len(out) - 1) or text_html(a_text, lead, a.runs)
+    bodies[len(out) - 1] = f"{head} {_styled(text_html(text, "", part.runs), a, part)}"
     merged = replace(a, rect=tuple(pymupdf.Rect(a.rect) | pymupdf.Rect(part.rect)),
                      boxes=[*_boxes(a), *_boxes(part)], chars=a.chars + part.chars,
-                     lines=a.lines + part.lines - (how == "line"))
+                     lines=a.lines + part.lines - (how == "line"), runs=[*a.runs, *part.runs])
     out[-1] = (merged, f"{a_text} {text}", a_block)
     joined[-1] = (*joined[-1], part)
     return True
@@ -770,7 +764,7 @@ def _page_obstacles(page, items, stays):
 def _plan_item(page, obs, items, i: int, labels: dict, stays, entries: bool, body: str | None = None) -> Placement:
     """``body``: the HTML of a text joined from several pieces (``_join_flowing``)."""
     part, text, block = items[i]
-    body = body or text_html(text, part.lead if block.parts and part is block.parts[0] else "")
+    body = body or text_html(text, part.lead if block.parts and part is block.parts[0] else "", part.runs)
     if part.fill is not None:
         return _plan_picture(part, block, body)
     if i in labels:  # written whole on its line; the text beside it moves over
@@ -1318,16 +1312,19 @@ def _translate_outline(doc, book: Book, translations: dict[str, str]):
             doc.xref_set_key(place["xref"], "Title", pymupdf.get_pdf_str(translated))
 
 
-def write_layout_pdf(book: Book, translations: dict[str, str], path, unplaced: dict[str, str] | None = None) -> Path:
+def write_layout_pdf(book: Book, translations: dict[str, str], path, unplaced: dict[str, str] | None = None,
+                     runs: dict[str, list] | None = None) -> Path:
     """``unplaced``, when given, receives the translated blocks the page keeps in the source language, with the
-    reason (``OVERLAPS``, ``TOO_SMALL``)."""
+    reason (``OVERLAPS``, ``TOO_SMALL``). ``runs``: the styled phrases of the translations (``styles.of_book``)."""
     path = Path(path)
     unplaced = {} if unplaced is None else unplaced
     doc = pymupdf.open(book.source)
-    writer = _Writer(doc, book, translations, unplaced)
+    as_printed = sideways.turn(doc, book.sideways)
+    writer = _Writer(doc, book, translations, unplaced, runs or {})
     known = {}
     for pno, items in writer.items().items():
         writer.write_page(pno, items, known)
+    sideways.turn_back(doc, as_printed)
     _translate_outline(doc, book, translations)
     doc.set_metadata({**doc.metadata, "producer": "Ratica"})
     save_compact(doc, path)
@@ -1362,7 +1359,8 @@ class _Writer:
     """The book's pages written over with the translation. Everything that stays as it is (formulas, code,
     untranslated text) must not be erased by accident."""
 
-    def __init__(self, doc, book: Book, translations: dict[str, str], unplaced: dict[str, str]):
+    def __init__(self, doc, book: Book, translations: dict[str, str], unplaced: dict[str, str], runs: dict):
+        self.runs = runs
         self.doc, self.book, self.translations, self.unplaced = doc, book, translations, unplaced
         self.inks: dict[int, list[Ink]] = {}
         self.boxes = _boxes_by_page(book)
@@ -1400,8 +1398,10 @@ class _Writer:
             if self.overlaps_untouched(b):
                 self.unplaced[b.id] = OVERLAPS
                 continue
-            b = replace(b, parts=[self.true_lines(p) for p in b.parts])
-            for part, piece in _pieces(b, self.translations[b.id]):
+            pieces = _pieces(b, self.translations[b.id], self.runs.get(b.id, []))
+            b = replace(b, parts=[replace(self.true_lines(p), runs=runs)
+                                  for p, (_, runs) in zip(b.parts, pieces, strict=True)])
+            for part, (piece, _) in zip(b.parts, pieces, strict=True):
                 per_page[part.page].append((part, piece, b))
         return per_page
 
@@ -1448,12 +1448,18 @@ class _Writer:
         _write_texts(page, s)
 
 
-def _pieces(b: Block, translation: str):
-    """(part, its piece of the translation); an item's marker goes before the first piece when its box has it."""
-    for i, (part, piece) in enumerate(zip(b.parts, split_for_parts(translation, b.parts))):
+def _pieces(b: Block, translation: str, runs=()) -> list[tuple[str, list]]:
+    """For each part, its piece of the translation and the styled ``runs`` in it; an item's marker goes before the
+    first piece when its box has it."""
+    out, at = [], 0
+    for i, (part, piece) in enumerate(zip(b.parts, split_for_parts(translation, b.parts), strict=True)):
+        inside, at = styles.of_piece(runs, translation, piece, at)
         if b.kind == "item" and i == 0 and part.marker_in_box:
+            shift = len(b.marker) + 1
             piece = f"{b.marker} {piece}"
-        yield part, piece
+            inside = [replace(r, start=r.start + shift, end=r.end + shift) for r in inside]
+        out.append((piece, inside))
+    return out
 
 
 def _places(plans) -> dict:

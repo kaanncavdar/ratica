@@ -64,6 +64,9 @@ class Part:
     room: tuple | None = None
     leader: Leader | None = None  # the row of dots from the text to its page number (see ``contents``)
     limit: float | None = None  # where the next cell of its row starts: the translation ends before it
+    # (text, bold, italic, colour) of each piece of the text as it was read, until the block's ``runs`` are known.
+    pieces: list = field(default_factory=list)
+    runs: list = field(default_factory=list)  # the styled phrases of the translation written here (``layout``)
 
 
 @dataclass
@@ -83,6 +86,7 @@ class Block:
     board_label: str = ""  # kind == "diagram": text printed above its squares, part of the diagram ("1327")
     marker: str = ""  # list marker for kind == "item": "•", "a.", "3." …
     parts: list[Part] = field(default_factory=list)  # one per source box; several if merged across pages
+    runs: list = field(default_factory=list)  # the pieces of the text set in another style than the rest (``styles``)
 
     @property
     def translatable(self) -> bool:
@@ -102,6 +106,9 @@ class Book:
     # Pages that are a scan with an invisible OCR text layer: never rewritten in place (see ``scanned``).
     scanned_pages: set[int] = field(default_factory=set)
     contents_pages: set[int] = field(default_factory=set)  # tables of contents and indexes (see ``contents``)
+    # {page: degrees} of the pages that lie on their side in the PDF: the boxes of their texts are those of the page
+    # turned upright (see ``sideways``).
+    sideways: dict[int, int] = field(default_factory=dict)
 
     @property
     def scanned(self) -> bool:

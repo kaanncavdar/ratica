@@ -16,7 +16,6 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 FILE_TYPES = (".txt", ".csv", ".tsv", ".xlsx", ".ods", ".json")
-FILE_FILTER = "Name lists (*.txt *.csv *.tsv *.xlsx *.ods *.json);;All files (*)"
 
 HEADINGS = {"name", "names", "term", "terms", "word", "words", "keep", "do not translate", "nome", "nomes",
             "termo", "termos", "palavra", "palavras", "não traduzir", "nao traduzir", "nunca traduzir"}
@@ -210,12 +209,35 @@ def _file_names(path: Path, suffix: str) -> list[str]:
     return parse_text(text)
 
 
+def _table_rows(path: Path, suffix: str) -> list[list[str]]:
+    """The rows of the table ``path``, read by its ``suffix``; a text file is one with a column separator."""
+    if suffix == ".xlsx":
+        return _xlsx_rows(path)
+    if suffix == ".ods":
+        return _ods_rows(path)
+    if suffix not in (".csv", ".tsv", ".txt"):
+        raise KeepListError("it is not a table: use .csv, .xlsx or .ods")
+    text = _decode(path.read_bytes())
+    first = next((line for line in text.splitlines() if line.strip()), "")
+    delimiter = next((d for d in "\t;" if d in first), ",")
+    return list(csv.reader(io.StringIO(text), delimiter=delimiter))
+
+
 def read_file(path) -> list[str]:
     """The names in a list file; ``KeepListError`` when it cannot be read."""
+    return _read(path, _file_names)
+
+
+def read_table(path) -> list[list[str]]:
+    """The rows of a table in a file; ``KeepListError`` when it cannot be read."""
+    return _read(path, _table_rows)
+
+
+def _read(path, read):
+    """``read(path, suffix)``, what goes wrong told in words for the reader."""
     path = Path(path)
-    suffix = path.suffix.lower()
     try:
-        return _file_names(path, suffix)
+        return read(path, path.suffix.lower())
     except KeepListError:
         raise
     except FileNotFoundError:

@@ -18,7 +18,8 @@ from statistics import median
 
 import pymupdf
 
-from . import chessfonts, contents, glyph_images, notation, pictures, picturetext, positions, scanned, textocr
+from . import chessfonts, contents, glyph_images, notation, pictures, picturetext, positions, scanned, sideways, styles
+from . import textocr
 from .docmodel import LABEL, Block, Book, Part
 
 MARGIN = 0.08  # top/bottom share of the page where running headers and footers live
@@ -421,6 +422,15 @@ def _rejoin_split_words(blocks: list[Block], words: Counter) -> None:
             b.text = rejoin_split_words(b.text, words)
 
 
+def _find_runs(blocks: list[Block]) -> None:
+    """The styled runs of the texts to translate, now that these are final."""
+    for b in blocks:
+        if b.translatable:
+            b.runs = styles.runs_of(b)
+        for p in b.parts:
+            p.pieces = []
+
+
 BULLETS = "•◦▪‣∙*–■□●○◆►-"
 DASHES = "–-"
 ITEM = re.compile(r"^\s*([•◦▪‣∙*–■□●○◆►-]|[a-z]\.|\d{1,2}\s?\.)\s+")
@@ -816,6 +826,18 @@ def _style(spans, page: int, rect, text: str, lines: int, shapes=None) -> Part:
     return Part(page=page, rect=tuple(round(v, 2) for v in rect), size=size, serif=serif,
                 bold=is_bold, italic=is_italic, color=color, chars=len(text), lines=lines,
                 lead=_lead_style(spans, text, is_bold, is_italic, shapes))
+
+
+def _style_pieces(spans, shapes=None) -> list[tuple]:
+    """(text, bold, italic, colour) of the pieces of ``spans``, neighbours of one look as one (``styles.runs_of``)."""
+    pieces = []
+    for s in spans:
+        look = looks_bold(s["font"], s["flags"], shapes), looks_italic(s["font"], s["flags"]), s["color"]
+        if pieces and pieces[-1][1:] == look:
+            pieces[-1] = (pieces[-1][0] + s["text"], *look)
+        else:
+            pieces.append((s["text"], *look))
+    return pieces
 
 
 def _lead_style(spans, text: str, bold: bool, italic: bool, shapes=None) -> str:
@@ -1553,6 +1575,8 @@ def _segment_entry(seg, marker: str, base, keep, at: _Page, symbolic, shapes, wo
         return {**base, "diagram": True, "text": "\n".join(l["text"].rstrip() for l in seg),
                 "keep": [], "marker": "", "mark": False, "formula": False, "size": part.size, "part": part}
     _place(part, seg, seg_spans, rect)
+    if not at.scanned:  # the look of a scan's text layer says nothing of the printed type
+        part.pieces = _style_pieces(seg_spans, shapes)
     return {**base, "text": text, "marker": marker, "keep": [k for k in keep if k in text],
             "formula": _segment_formula(seg, seg_spans, text, symbolic, at.listed), "mark": _is_mark(text, marker),
             "size": part.size, "part": part}
@@ -2118,7 +2142,7 @@ def extract(path, picture_text: bool = True) -> Book:
     """``picture_text``: read the text drawn inside pictures too (``picturetext``), with Tesseract."""
     path = Path(path)
     doc = pymupdf.open(path)
-    page_dicts = _page_dicts(doc)
+    page_dicts, turned = _page_dicts(doc)
     all_spans = _all_spans(page_dicts)
     figurines = chessfonts.lone_piece_fonts(all_spans)
     chessbase = chessfonts.chessbase_fonts(all_spans)
@@ -2132,8 +2156,9 @@ def extract(path, picture_text: bool = True) -> Book:
     blocks = _blocks(_with_headers(raw, len(doc)))
     blocks = _arranged(doc, blocks, page_dicts, scans, listed, words, picture_text)
     _rejoin_split_words(blocks, words)
+    _find_runs(blocks)
     book = Book(source=str(path), title=_title(doc, blocks, path), blocks=blocks, scanned_pages=scans,
-                contents_pages=listed)
+                contents_pages=listed, sideways=turned)
     meta = doc.metadata or {}
     book.warnings += [*_scan_warnings(blocks, scans), *_source_warnings(doc, blocks, meta),
                       *_ocr_warnings(doc, all_spans, meta)]
@@ -2177,8 +2202,14 @@ def _drop_doubled(content):
     content["blocks"] = [b for b in content["blocks"] if b.get("lines", True)]
 
 
-def _page_dicts(doc) -> list[dict]:
+def _page_dicts(doc) -> tuple[list[dict], dict[int, int]]:
+    """What each page of ``doc`` holds, and the pages found lying on their side, which are upright in ``doc`` from
+    here on (``sideways``)."""
     page_dicts = [page.get_text("dict", sort=True) for page in doc]
+    turned = sideways.found(page_dicts)
+    sideways.turn(doc, turned)
+    for pno in turned:
+        page_dicts[pno - 1] = doc[pno - 1].get_text("dict", sort=True)
     for page, content in zip(doc, page_dicts, strict=True):
         drop_annotation_text(page, content)
         _plain_hyphens(content)
@@ -2186,7 +2217,7 @@ def _page_dicts(doc) -> list[dict]:
     known = {}  # figurines and signs drawn as pictures inside the text become characters again
     for content in page_dicts:
         glyph_images.put_in_lines(content, glyph_images.glyphs_in(content, known))
-    return page_dicts
+    return page_dicts, turned
 
 
 def _all_spans(page_dicts) -> list[tuple[str, str]]:

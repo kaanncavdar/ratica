@@ -11,7 +11,7 @@ import pymupdf
 from ebooklib import epub
 
 from . import boardfonts, figurines
-from .htmltext import CSS as MOVE_CSS, text_html
+from .htmltext import CSS as MOVE_CSS, in_book_style, text_html
 from .docmodel import ONLY_IN_PAGE_LAYOUT, Book
 from .pdfsave import rewrite_compact
 
@@ -88,13 +88,13 @@ def _is_picture(block) -> bool:
     return block.kind == "image" or (block.kind == "diagram" and bool(block.image))
 
 
-def _block_html(block, text: str, image_dir: str = "", board=None, unit: str = "pt") -> str:
+def _block_html(block, text: str, image_dir: str = "", board=None, unit: str = "pt", runs=()) -> str:
     if _as_board(block, board):
         return _board_html(block, board, _board_size(block, board, unit))
     if _is_picture(block):
         width = min(block.width or CONTENT_WIDTH, CONTENT_WIDTH)
         return f'<p><img src="{image_dir}{_image_name(block)}" width="{width:.0f}" alt=""/></p>'
-    return _text_block_html(block, text)
+    return _text_block_html(block, text, runs)
 
 
 def _centred(block) -> bool:
@@ -102,9 +102,9 @@ def _centred(block) -> bool:
     return bool(block.parts) and all(p.centred for p in block.parts)
 
 
-def _text_block_html(block, text: str) -> str:
-    """A block of text (``text``, its translation) as the element of its kind."""
-    t = text_html(text, block.parts[0].lead if block.parts else "")
+def _text_block_html(block, text: str, runs=()) -> str:
+    """A block of text (``text``, its translation, with its styled ``runs``) as the element of its kind."""
+    t = text_html(text, block.parts[0].lead if block.parts else "", runs, in_book_style)
     centred = _centred(block)  # as the book sets it
     if block.kind == "heading":
         n = min(max(block.level, 1), 6)
@@ -136,7 +136,7 @@ def _text(block, translations) -> str:
     return translations.get(block.id, block.text)
 
 
-def _runs(blocks, translations, board):
+def _runs(blocks, translations, board, styled):
     """The book's HTML in the order it is set: (html, whole), where a whole run is one board (and its label),
     which must not be cut by the end of a page, and the others are the text between two boards."""
     runs, text = [], []
@@ -147,7 +147,7 @@ def _runs(blocks, translations, board):
                 text = []
             runs.append((_block_html(b, _text(b, translations), board=board), True))
         else:
-            text.append(_block_html(b, _text(b, translations), board=board))
+            text.append(_block_html(b, _text(b, translations), board=board, runs=styled.get(b.id, ())))
     if text:
         runs.append(("".join(text), False))
     return runs
@@ -218,7 +218,7 @@ def _record_heading(headings: list, pos):
         headings.append((pos.heading, " ".join(pos.text.split()), pos.page_num))
 
 
-def write_pdf(book: Book, translations: dict[str, str], path, lang: str, board=None) -> Path:
+def write_pdf(book: Book, translations: dict[str, str], path, lang: str, board=None, runs=None) -> Path:
     """The reflowed PDF. ``board`` (a ``boardfonts.BoardFont``) sets the diagrams whose position is known in
     that diagram font instead of as pictures."""
     path, board = Path(path), _used(book, board)
@@ -232,7 +232,7 @@ def write_pdf(book: Book, translations: dict[str, str], path, lang: str, board=N
         css += _board_css(board)
     for b in _pictures(book, board):
         archive.add(b.image, _image_name(b))
-    headings = _lay_out(_runs(_reflowable(book, board), translations, board), lang, css, archive, path)
+    headings = _lay_out(_runs(_reflowable(book, board), translations, board, runs or {}), lang, css, archive, path)
 
     # Bookmarks: levels must start at 1 and never skip a level.
     toc, prev = [], 0
@@ -247,7 +247,7 @@ def write_pdf(book: Book, translations: dict[str, str], path, lang: str, board=N
     return path
 
 
-def write_epub(book: Book, translations: dict[str, str], path, lang: str, board=None) -> Path:
+def write_epub(book: Book, translations: dict[str, str], path, lang: str, board=None, runs=None) -> Path:
     """The EPUB. ``board`` (a ``boardfonts.BoardFont``) sets the diagrams whose position is known in that
     diagram font, embedded once, instead of as pictures."""
     path, board = Path(path), _used(book, board)
@@ -277,7 +277,8 @@ def write_epub(book: Book, translations: dict[str, str], path, lang: str, board=
     items = []
     for n, ch in enumerate(chapters, start=1):
         item = epub.EpubHtml(title=ch["title"] or book.title, file_name=f"chap_{n:03d}.xhtml", lang=lang)
-        item.content = "".join(_block_html(b, _text(b, translations), image_dir="images/", board=board, unit="em")
+        item.content = "".join(_block_html(b, _text(b, translations), image_dir="images/", board=board, unit="em",
+                                           runs=(runs or {}).get(b.id, ()))
                                for b in ch["blocks"])
         item.add_item(style)
         ebook.add_item(item)

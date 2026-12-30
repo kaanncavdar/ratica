@@ -108,6 +108,9 @@ This fork translates chess books without touching a single move.
   name (a converted book's Type3 fonts, or a text font left with nothing but the signs) is known by what it sets:
   its codes, right after the moves (`8.Ne5²` reads `8.♘e5⩲`). Diagrams stay on the page, and become pictures in
   the EPUB.
+- **Bold, italic and colour inside a paragraph** are kept: the moves of the game in bold, the title of a book in
+  italic, a coloured link.
+- **Pages on their side**, such as wide tables, are translated where they lie.
 - **The main line stays in bold**, labels such as "Answer:" keep their style, figurines are set tight against
   the move number, and what the book centres (a diagram's caption, a study's source) stays centred.
 - **Chess terms** come from a glossary (`src/ratica/assets/glossary/`): English → Portuguese and Spanish →
@@ -155,6 +158,10 @@ This fork translates chess books without touching a single move.
   puts back the "!?" that Tesseract misreads: in 12 measured books, 186 of 194 evaluation signs come out right, and
   none is added where the book has none.
   `ratica fonts` says whether the model is there.
+- **Your own glossary**: *Glossary → Edit…* in the app says how a term is to be translated in all your books
+  ("outpost" → "casa forte"), typed or read from a table (.csv, .xlsx, .ods). Your terms come before the ones Ratica
+  brings. Translating a book again then redoes only the texts that have the terms you changed. The command line uses
+  the same glossary (`glossary/en-pt.csv` in Ratica's data folder).
 - **Correcting the translation**: *Correct text…* in the app shows each text beside its original, with its place on
   the page. Search it, or list only what is to check (texts left in the original, corrections that lost a move);
   what you write is saved as you go and stays when the book is translated again. *Write the book again* makes the
@@ -222,11 +229,12 @@ Everything runs locally. Ratica only goes online to download the engine and the 
 - Text inside images stays in the original language, except the titles a digital book draws as pictures ("Chapter 2"
   over a drawing): Tesseract reads them and the translation is written over the picture.
 - Formulas are kept exactly as they are, so a sentence that is part of a formula stays in the original language.
-- Pages rotated sideways (wide tables) stay in the original language.
-- When a paragraph mixes styles (an italic phrase, a coloured link), the translation uses the paragraph's main
-  style for all of it.
+- A label on its side (an axis of a chart) stays in the original language, and so does a running head set upright on
+  a page whose text lies on its side.
+- An italic, bold or coloured phrase whose words cannot be told in the translation is written like the text around
+  it. The EPUB and the re-typeset PDF keep bold and italic, not colours.
 - If a translation cannot fit its place on the page at a readable size, that text keeps the original.
-- The app window is in English for now.
+- The app window is in English, or in Portuguese on a computer set to it.
 
 ## Roadmap
 
@@ -236,7 +244,7 @@ Everything runs locally. Ratica only goes online to download the engine and the 
 | Code, URL, formula and name protection | Translated diagram labels |
 | Resumable, parallel translation | Splitting large tables |
 | Automatic hardware setup, glossary of chess terms | Side-by-side preview |
-| Simple desktop app, titles drawn as pictures translated | Translated app window |
+| Simple desktop app (English, Portuguese), titles drawn as pictures translated | App window in more languages |
 
 Right-to-left scripts and comics (text inside speech bubbles) are ideas for later, not promises.
 
