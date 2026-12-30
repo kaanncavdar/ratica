@@ -1261,14 +1261,17 @@ class _Titles:
             self.exact[text] = translation
             self.names.setdefault(_title_key(text), translation)
             of, to = _NUMBERED.fullmatch(text), _NUMBERED.fullmatch(translation)
-            if not (of and to and of["number"] == to["number"]):
-                continue
-            if of["label"] and to["label"] and of["label"] != to["label"]:
-                label = to["label"].strip()
-                # the capitals of a heading ("CHAPTER 1") give way to a label written as the outline writes it
-                self.labels.setdefault((_title_key(of["label"]), label.isupper()), label)
-            if of["name"] and to["name"] and of["name"] != to["name"]:
-                self.names.setdefault(_title_key(of["name"]), to["name"])
+            if of and to and of["number"] == to["number"]:
+                self._learn_parts(of, to)
+
+    def _learn_parts(self, of: re.Match, to: re.Match) -> None:
+        """The label ("Chapter") and the name of a numbered title."""
+        if of["label"] and to["label"] and of["label"] != to["label"]:
+            label = to["label"].strip()
+            # the capitals of a heading ("CHAPTER 1") give way to a label written as the outline writes it
+            self.labels.setdefault((_title_key(of["label"]), label.isupper()), label)
+        if of["name"] and to["name"] and of["name"] != to["name"]:
+            self.names.setdefault(_title_key(of["name"]), to["name"])
 
     def _label(self, label: str) -> str | None:
         key = _title_key(label)

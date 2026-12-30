@@ -91,24 +91,27 @@ def _grouped(looks: list) -> list[Run]:
 
 def _tidy(text: str, runs: list[Run], lead: str) -> list[Run]:
     """Leave out the runs that look as the text does, and those of the label that opens it, which has its own way
-    (``Part.lead``); a run that is only signs or figurines takes the look of the text (a figurine font has no bold)
-    unless it stands between two of one look."""
+    (``Part.lead``), and join those of one look."""
     label = LABEL.match(text) if lead else None
     joined: list[Run] = []
-    for i, run in enumerate(runs):
-        if not _says_its_look(text[run.start:run.end]):
-            after = runs[i + 1] if i + 1 < len(runs) else None
-            before = joined[-1] if joined else None
-            if after and before and before.look == after.look:
-                joined[-1] = replace(before, end=run.end)
-                continue
-            if after and after.start == run.end and any(c in notation.FIGURINES for c in text[run.start:run.end]):
-                run = replace(after, start=run.start, end=run.end)  # "♖" of a bold "♖xe6!"
+    for run, after in zip(runs, [*runs[1:], None]):
+        run = _signs_look(text, run, joined[-1] if joined else None, after)
         if joined and joined[-1].look == run.look:
             joined[-1] = replace(joined[-1], end=run.end)
         else:
             joined.append(run)
     return [r for r in joined if r.look != (None, None, None) and not (label and r.start < label.end())]
+
+
+def _signs_look(text: str, run: Run, before: Run | None, after: Run | None) -> Run:
+    """``run``; one that is only signs or figurines takes the look of the runs beside it if they have one look, and
+    figurines that of the move they open: the "♖" of a bold "♖xe6!", as a figurine font has no bold."""
+    signs = text[run.start:run.end]
+    if after is None or _says_its_look(signs):
+        return run
+    amid = before is not None and before.look == after.look
+    opens = after.start == run.end and any(c in notation.FIGURINES for c in signs)
+    return replace(after, start=run.start, end=run.end) if amid or opens else run
 
 
 def _says_its_look(piece: str) -> bool:
@@ -192,13 +195,7 @@ def carried(runs: list[Run], before: str, after: str) -> list[Run]:
     if before == after or not runs:
         return runs
     a, b = _words(before), _words(after)
-    moved: dict[int, int] = {}
-    for op, i1, i2, j1, j2 in SequenceMatcher(None, [w for w, _ in a], [w for w, _ in b], autojunk=False).get_opcodes():
-        for i in range(i1, i2):
-            if op == "equal" or i2 - i1 == j2 - j1:
-                moved[i] = j1 + i - i1
-            elif j2 > j1:
-                moved[i] = min(j1 + i - i1, j2 - 1)
+    moved = _moved_words([w for w, _ in a], [w for w, _ in b])
     out = []
     for r in runs:
         first = next((i for i, (w, s) in enumerate(a) if s <= r.start < s + len(w)), None)
@@ -210,6 +207,15 @@ def carried(runs: list[Run], before: str, after: str) -> list[Run]:
         if start < end:
             out.append(replace(r, start=start, end=end))
     return out
+
+
+def _moved_words(before: list[str], after: list[str]) -> dict[int, int]:
+    """Where each word of ``before`` is in ``after``; a word that is gone is not there."""
+    moved: dict[int, int] = {}
+    for _, i1, i2, j1, j2 in SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
+        if j2 > j1:
+            moved.update((i, min(j1 + i - i1, j2 - 1)) for i in range(i1, i2))
+    return moved
 
 
 def _words(text: str) -> list[tuple[str, int]]:
@@ -225,22 +231,24 @@ def _inside(old: tuple[str, int], new: tuple[str, int], at: int) -> int:
 def of_piece(runs: list[Run], text: str, piece: str, at: int) -> tuple[list[Run], int]:
     """The runs that fall in ``piece``, the words of ``text`` from ``at`` on with single blanks between them, and
     where the next piece starts."""
-    where, i = [], at
-    for c in piece:
-        if c.isspace():
-            while i < len(text) and not text[i].isspace():
-                i += 1
-        else:
-            while i < len(text) and text[i].isspace():
-                i += 1
-        where.append(i)
-        i += 1
+    where, end = _places(text, piece, at)
     out = []
     for r in runs:
         inside = [k for k, w in enumerate(where) if r.start <= w < r.end and not piece[k].isspace()]
         if inside:
             out.append(replace(r, start=inside[0], end=inside[-1] + 1))
-    return out, i
+    return out, end
+
+
+def _places(text: str, piece: str, at: int) -> tuple[list[int], int]:
+    """The place in ``text`` of each character of ``piece``, and the one after the last."""
+    where = []
+    for c in piece:
+        while at < len(text) and text[at].isspace() != c.isspace():
+            at += 1
+        where.append(at)
+        at += 1
+    return where, at
 
 
 def of_book(book: Book, before: dict[str, str], after: dict[str, str], found: dict[str, dict[str, str]]):

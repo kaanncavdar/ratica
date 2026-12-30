@@ -305,14 +305,10 @@ def _chapters(book: Book, translations: dict[str, str], board) -> list[dict]:
     """The EPUB's chapters ({"title", "blocks"}): one per heading of the first level that has several (a
     title page set larger than the chapters is a level of its own) or of one above it; anything before the first
     heading opens the book."""
-    titles = defaultdict(set)
-    for b in _reflowable(book, board):
-        if b.kind == "heading":
-            titles[b.level].add(b.text)
-    cut = min((level for level, texts in titles.items()
-                if len(texts) > 1 and level <= TITLE_LEVELS), default=1)
+    blocks = list(_reflowable(book, board))
+    cut = _chapter_level(blocks)
     chapters, current = [], None
-    for b in _reflowable(book, board):
+    for b in blocks:
         top = b.kind == "heading" and b.level <= cut
         if current is None or (top and current["blocks"]):
             current = {"title": None, "blocks": []}
@@ -321,3 +317,11 @@ def _chapters(book: Book, translations: dict[str, str], board) -> list[dict]:
             current["title"] = _text(b, translations)
         current["blocks"].append(b)
     return chapters
+
+
+def _chapter_level(blocks: list[Block]) -> int:
+    titles = defaultdict(set)
+    for b in blocks:
+        if b.kind == "heading" and b.level <= TITLE_LEVELS:
+            titles[b.level].add(b.text)
+    return min((level for level, texts in titles.items() if len(texts) > 1), default=1)
