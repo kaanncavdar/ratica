@@ -22,8 +22,8 @@ from .glossary_editor import GlossaryDialog
 from .i18n import number, said, tr, use
 from .keeplist import FILE_TYPES, KeepListError, parse_text, read_file, unique
 from .queue import JobStore
-from .service import (book_estimate, downloads_size, job_dir, load_settings, prepare, remove_downloads,
-                      translate_pdf, unreadable, write_book)
+from .service import (book_estimate, downloads_size, job_dir, load_settings, outputs_made, prepare,
+                      remove_downloads, translate_pdf, unreadable, write_book)
 
 ISSUES_URL = "https://github.com/kaanncavdar/ratica/issues"
 
@@ -201,10 +201,10 @@ class MainWindow(QMainWindow):
         book_box, lay = _card()
         row = QHBoxLayout()
         self.book_name = QLabel(f"<b>{tr('No book chosen')}</b>")
-        choose = QPushButton(tr("Choose PDF…"))
-        choose.clicked.connect(self.choose_pdf)
+        self.choose_button = QPushButton(tr("Choose PDF…"))
+        self.choose_button.clicked.connect(self.choose_pdf)
         row.addWidget(self.book_name, 1)
-        row.addWidget(choose)
+        row.addWidget(self.choose_button)
         lay.addLayout(row)
         self.book_info = _muted(tr("Drop a PDF on this window or choose one."))
         lay.addWidget(self.book_info)
@@ -455,8 +455,19 @@ class MainWindow(QMainWindow):
         done = self._done_ids() if self.book is not None and not same else set()
         self.correct_button.setEnabled(not self.busy and any(
             b.translatable and b.id in done for b in (self.book.blocks if self.book else ())))
+        self.choose_button.setEnabled(not self.busy)
+        self._refresh_outputs(same)
         self._refresh_glossary(same)
         self._refresh_estimate(same, empty, done)
+
+    def _refresh_outputs(self, same: bool):
+        """The buttons that open what a translation into the language chosen made, now or another day."""
+        ready = self.book is not None and not self.busy
+        self.result = outputs_made(self.pdf, self.target()) if ready and not same else None
+        for b, kind in ((self.open_pdf_button, "pdf"), (self.open_epub_button, "epub"),
+                        (self.open_review_button, "report")):
+            b.setEnabled(bool(self.result and self.result[kind]))
+        self.open_folder_button.setEnabled(self.pdf is not None)
 
     def _refresh_glossary(self, same: bool):
         """How many terms of the reader's own count for the languages chosen; ``same``: both are one."""
@@ -480,8 +491,8 @@ class MainWindow(QMainWindow):
     def _refresh_estimate(self, same: bool, empty: bool, done: set[str]):
         """The time the book takes with the blocks ``done`` left out, or why it cannot be translated; ``same``:
         both languages are one."""
+        self.estimate.setText("")
         if self.book is None:
-            self.estimate.setText("")
             return
         if empty:
             self.estimate.setText(tr("There is no text to translate in this PDF."))
@@ -551,9 +562,6 @@ class MainWindow(QMainWindow):
         self.pdf = pdf = Path(path)
         self.busy = True
         self.book = None
-        self.result = None
-        for b in (self.open_pdf_button, self.open_epub_button, self.open_review_button):
-            b.setEnabled(False)
         self.book_name.setText(f"<b>{html.escape(pdf.name)}</b>")
         self.book_info.setText(tr("Reading the book…"))
         self.status.setText("")  # it was the last book's
@@ -809,16 +817,12 @@ class MainWindow(QMainWindow):
         self.busy = False
         self._still_bar(result["finished"])
         self.pause_button.setVisible(False)
-        self.result = result
         if result["finished"]:
             took = _fmt_minutes(result["seconds"])
             self.status.setText(
                 tr("Done in {time}. Saved next to the original PDF (with the translation pairs, .csv, for the PGN "
                    "Tradutor Pro).", time=took) if result.get("pairs") else
                 tr("Done in {time}. Saved next to the original PDF.", time=took))
-            for b in (self.open_pdf_button, self.open_epub_button, self.open_folder_button):
-                b.setEnabled(True)
-            self.open_review_button.setEnabled(bool(result.get("report")))
             self.settings = load_settings() or self.settings  # with the speed this book taught
         else:
             self.status.setText(tr("Paused. Your progress is saved; press Resume to continue."))

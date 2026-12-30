@@ -5,7 +5,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from ratica import gui  # noqa: E402
+from ratica import gui, service  # noqa: E402
 from ratica.service import Settings  # noqa: E402
 
 READY = Settings(backend="cuda", server="s", model="m", slots=2, words_per_second=10.0, llama_build="b11211")
@@ -47,7 +47,6 @@ def test_a_book_is_read_without_freezing_the_window(qtbot, ready, book_pdf, monk
 
 def test_a_book_opened_in_the_window_is_not_read_again_to_translate_it(qtbot, ready, book_pdf, fake_llama,
                                                                          monkeypatch):
-    from ratica import service
     from ratica.extract import extract
     url, _ = fake_llama
     reads = []
@@ -307,8 +306,11 @@ def test_a_chess_book_offers_the_notation_and_passes_it_on(qtbot, ready, tmp_pat
 
     def fake_translate(pdf, lang, settings, **kw):
         seen.update(kw)
-        return {"finished": True, "pdf": tmp_path / "x.pdf", "epub": tmp_path / "x.epub", "seconds": 1,
-                "report": tmp_path / "x.review.html"}
+        (tmp_path / "chess.pt.ratica").mkdir()
+        made = {kind: tmp_path / f"chess.pt{suffix}" for kind, suffix in service.OUTPUTS.items()}
+        for file in made.values():
+            file.touch()
+        return {"finished": True, "seconds": 1, **made}
 
     monkeypatch.setattr(gui, "translate_pdf", fake_translate)
     monkeypatch.setattr(gui.QSettings, "setValue", lambda *a: None)
@@ -594,6 +596,46 @@ def test_a_scan_that_cannot_be_read_is_no_longer_being_read(qtbot, ready, book_p
     with qtbot.waitSignal(w.job_done, timeout=5000):
         w.open_pdf(book_pdf)
     assert "Tesseract stopped" in warned[0] and "reading" not in w.book_info.text()
+
+
+def test_a_book_translated_before_can_be_opened_and_a_language_without_translation_not(qtbot, ready, book_pdf,
+                                                                                       fake_llama):
+    w = gui.MainWindow(server_url=fake_llama[0])
+    qtbot.addWidget(w)
+    _open(qtbot, w, book_pdf)
+    w.set_target("tr")
+    assert not w.open_pdf_button.isEnabled()
+    with qtbot.waitSignal(w.job_done, timeout=20000):
+        w.start_button.click()
+    again = gui.MainWindow(server_url=fake_llama[0])
+    qtbot.addWidget(again)
+    _open(qtbot, again, book_pdf)
+    again.set_target("tr")
+    buttons = (again.open_pdf_button, again.open_epub_button, again.open_review_button)
+    assert all(b.isEnabled() for b in buttons) and again.result["pdf"].name == "book.tr.pdf"
+    again.set_target("de")
+    assert not any(b.isEnabled() for b in buttons)
+
+
+def test_no_other_pdf_is_chosen_while_one_is_being_read(qtbot, ready, book_pdf):
+    """The button opened the file picker, and the PDF picked was then passed over in silence."""
+    w = gui.MainWindow()
+    qtbot.addWidget(w)
+    with qtbot.waitSignal(w.book_opened, timeout=20000):
+        w.open_pdf(book_pdf)
+        assert not w.choose_button.isEnabled()
+    assert w.choose_button.isEnabled()
+
+
+def test_the_warning_of_two_equal_languages_goes_when_they_differ(qtbot, book_pdf, monkeypatch):
+    monkeypatch.setattr(gui, "load_settings", lambda: None)  # before the first setup: no estimate to show instead
+    w = gui.MainWindow()
+    qtbot.addWidget(w)
+    _open(qtbot, w, book_pdf)
+    w.set_target(w.source())
+    assert "different" in w.estimate.text()
+    w.set_target("tr")
+    assert w.estimate.text() == ""
 
 
 def test_what_was_made_has_a_row_of_buttons_of_its_own(qtbot, ready):

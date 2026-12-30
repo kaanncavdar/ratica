@@ -214,6 +214,21 @@ def work_dir(pdf: Path, out_dir: Path, lang: str) -> Path:
     return d
 
 
+OUTPUTS = {"pdf": ".pdf", "epub": ".epub", "pairs": ".csv", "report": ".review.html"}
+
+
+def outputs_made(pdf: Path, lang: str) -> dict | None:
+    """The files a translation of ``pdf`` made before, beside it, as ``translate_pdf`` tells them; None without a
+    PDF and an EPUB."""
+    pdf = Path(pdf)
+    work = job_dir(pdf, pdf.parent, lang)
+    if not work.is_dir():
+        return None
+    files = {kind: work.with_name(work.name.removesuffix(".ratica") + suffix) for kind, suffix in OUTPUTS.items()}
+    found = {kind: f if f.exists() else None for kind, f in files.items()}
+    return found if found["pdf"] and found["epub"] else None
+
+
 def translate_pdf(pdf, lang: str, settings: Settings | None = None, out_dir=None, source: str = "en",
                   server_url: str | None = None, keep_terms=(), on_progress=None, should_stop=None,
                   reflow_pdf: bool = False, notation_style: str = "original", diagram_font: str = "",
@@ -364,7 +379,8 @@ def _write_outputs(book: Book, store: JobStore, result: dict, stem: Path, source
     unplaced: dict[str, str] = {}
     failed: list[tuple[Path, Exception]] = []
 
-    def write(kind: str, suffix: str, make):
+    def write(kind: str, make):
+        suffix = OUTPUTS[kind]
         path = stem.with_name(stem.name + suffix)
         half = stem.with_name(f"{stem.name}.writing{suffix}")
         try:
@@ -377,18 +393,18 @@ def _write_outputs(book: Book, store: JobStore, result: dict, stem: Path, source
 
     tell("pdf", 0, 0)
     if reflow:  # a scan's words are pixels: writing over them would leave them there
-        write("pdf", ".pdf", lambda p: write_pdf(book, translations, p, lang=lang, board=board, runs=runs))
+        write("pdf", lambda p: write_pdf(book, translations, p, lang=lang, board=board, runs=runs))
     else:
-        write("pdf", ".pdf", lambda p: write_layout_pdf(book, translations, p, unplaced, runs, partial(tell, "pdf")))
+        write("pdf", lambda p: write_layout_pdf(book, translations, p, unplaced, runs, partial(tell, "pdf")))
     tell("epub", 0, 0)
-    write("epub", ".epub", lambda p: write_epub(book, translations, p, lang=lang, board=board, runs=runs))
+    write("epub", lambda p: write_epub(book, translations, p, lang=lang, board=board, runs=runs))
     # The pairs for the PGN Tradutor Pro, its moves in each language's letters (see ``pairs``).
     reviewed = store.reviewed()
     verified = {translation_pairs.original_key(b.text, source) for b in book.blocks if b.id in reviewed}
-    write("pairs", ".csv", lambda p: translation_pairs.write_csv(
+    write("pairs", lambda p: translation_pairs.write_csv(
         translation_pairs.collect(book, contract_all(store.translations(), lang), source, lang), p, source, lang,
         verified))
-    write("report", ".review.html", lambda p: write_report(
+    write("report", lambda p: write_report(
         book, translations, store.statuses(), store.reasons(), p, lang, unplaced=unplaced))
     if failed:
         files = "; ".join(f"{path} ({e})" for path, e in failed)
