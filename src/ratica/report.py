@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pymupdf
 
-from . import chessfonts
+from . import chessfonts, sideways
 from .docmodel import Book
 from .extract import has_unmapped_chars, symbolic_fonts
 from .notation import is_notation_only
@@ -110,6 +110,7 @@ def write_report(book: Book, translations: dict[str, str], statuses: dict[str, s
     blocks = [b for b in book.blocks if pages is None or b.page in pages]
     states = {b.id: _state(b, translations, statuses, unplaced) for b in blocks}
     doc = pymupdf.open(book.source)
+    sideways.turn(doc, book.sideways)
 
     def where(state):
         return [b for b in blocks if states[b.id] == state]

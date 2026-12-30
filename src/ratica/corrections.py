@@ -17,8 +17,9 @@ from PySide6.QtGui import QColor, QImage, QKeySequence, QPainter, QPalette, QPix
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
                                QPlainTextEdit, QPushButton, QScrollArea, QSplitter, QTableView, QVBoxLayout, QWidget)
 
-from . import diagram_ocr
+from . import diagram_ocr, sideways
 from .docmodel import Block, Book
+from .i18n import number, said, tr
 from .legality import Suspect, suspects
 from .notation import is_notation_only
 from .protect import find_whole, is_intact, protect
@@ -80,10 +81,10 @@ class Row:
     @property
     def label(self) -> str:
         if self.suspect:
-            return "suspect move"
+            return tr("suspect move")
         if self.corrected:
-            return "moves differ" if self.moves_differ else "corrected"
-        return "not translated" if self.status == "kept_source" else ""
+            return tr("moves differ") if self.moves_differ else tr("corrected")
+        return tr("not translated") if self.status == "kept_source" else ""
 
 
 def moves_differ(original: str, translation: str) -> bool:
@@ -156,7 +157,7 @@ class TextsModel(QAbstractTableModel):
 
     def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
         if orientation == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.DisplayRole:
-            return COLUMNS[section]
+            return tr(COLUMNS[section]) if COLUMNS[section] else ""
         return None
 
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
@@ -169,9 +170,10 @@ class TextsModel(QAbstractTableModel):
 class PageView(QScrollArea):
     """The page of the book a text is on, with a box round the text."""
 
-    def __init__(self, source: str):
+    def __init__(self, book: Book):
         super().__init__()
-        self.doc = pymupdf.open(source)
+        self.doc = pymupdf.open(book.source)
+        sideways.turn(self.doc, book.sideways)  # upright, to be read beside the translation
         self.page_shown = None  # (page number, its picture)
         self.marked: QPixmap | None = None  # the picture with the box
         self.top = 0.0  # where the text starts, as a share of the page's height
@@ -252,11 +254,11 @@ class CorrectionsDialog(QDialog):
         self.changed = self.write_asked = False
         self.row: Row | None = None  # the text in the editor
         self.model = TextsModel(rows_of(book, self.store), self)
-        self.setWindowTitle("Correct the translation")
+        self.setWindowTitle(tr("Correct the translation"))
         self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint)
         self.resize(1180, 760)
 
-        self.page = PageView(book.source)
+        self.page = PageView(book)
         split = QSplitter(Qt.Orientation.Horizontal)
         split.addWidget(self._texts_side())
         split.addWidget(self.page)
@@ -272,9 +274,9 @@ class CorrectionsDialog(QDialog):
         self.refilter()
         self.editor.setFocus()
         if book.scanned_pages:
-            self.filter.addItem("Suspect moves (looking…)", SUSPECT)
-            self.filter.setItemData(self.filter.count() - 1, "Moves of scanned pages that cannot be played where they "
-                                    "stand, most of them misread by the OCR", Qt.ItemDataRole.ToolTipRole)
+            self.filter.addItem(tr("Suspect moves (looking…)"), SUSPECT)
+            self.filter.setItemData(self.filter.count() - 1, tr("Moves of scanned pages that cannot be played where "
+                                    "they stand, most of them misread by the OCR"), Qt.ItemDataRole.ToolTipRole)
             self.finder = _Finder()
             self.finder.found.connect(self._on_found)
             self.finder.start(book, self.store.source_language() or "en")
@@ -282,14 +284,14 @@ class CorrectionsDialog(QDialog):
     # --- window parts ------------------------------------------------------------------------------------------
     def _texts_side(self) -> QWidget:
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Search the original and the translation")
+        self.search.setPlaceholderText(tr("Search the original and the translation"))
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(lambda _: self.refilter())
         self.filter = QComboBox()
         for code, label in FILTERS:
-            self.filter.addItem(label, code)
-        self.filter.setItemData(1, "Texts left in the original language, and corrections whose moves differ from "
-                                   "the original's", Qt.ItemDataRole.ToolTipRole)
+            self.filter.addItem(tr(label), code)
+        self.filter.setItemData(1, tr("Texts left in the original language, and corrections whose moves differ from "
+                                   "the original's"), Qt.ItemDataRole.ToolTipRole)
         self.filter.currentIndexChanged.connect(lambda _: self.refilter())
         self.count = QLabel()
         top = QHBoxLayout()
@@ -319,9 +321,9 @@ class CorrectionsDialog(QDialog):
         self.editor.textChanged.connect(self._on_typed)
         panes = QHBoxLayout()
         for label, pane in (("Original", self.original), ("Translation", self.editor)):
-            title = QLabel(label)
+            title = QLabel(tr(label))
             title.setBuddy(pane)
-            pane.setAccessibleName(label)
+            pane.setAccessibleName(tr(label))
             column = QVBoxLayout()
             column.addWidget(title)
             column.addWidget(pane)
@@ -330,20 +332,20 @@ class CorrectionsDialog(QDialog):
         self.note.setWordWrap(True)
         self.note.setTextFormat(Qt.TextFormat.PlainText)
 
-        self.previous_button, self.next_button = QPushButton("Previous"), QPushButton("Next")
-        self.previous_button.setToolTip("Ctrl+Up")
-        self.next_button.setToolTip("Ctrl+Down")
+        self.previous_button, self.next_button = QPushButton(tr("Previous")), QPushButton(tr("Next"))
+        self.previous_button.setToolTip(tr("Ctrl+Up"))
+        self.next_button.setToolTip(tr("Ctrl+Down"))
         self.previous_button.clicked.connect(lambda: self.go(-1))
         self.next_button.clicked.connect(lambda: self.go(1))
-        self.undo_button = QPushButton("Undo correction")
-        self.undo_button.setToolTip("Put the machine's translation of this text back")
+        self.undo_button = QPushButton(tr("Undo correction"))
+        self.undo_button.setToolTip(tr("Put the machine's translation of this text back"))
         self.undo_button.clicked.connect(self.undo)
         moves = QHBoxLayout()
         moves.addWidget(self.previous_button)
         moves.addWidget(self.next_button)
         moves.addWidget(self.undo_button)
         self.suggestion_button = QPushButton()
-        self.suggestion_button.setToolTip("Put the move that fits in the translation")
+        self.suggestion_button.setToolTip(tr("Put the move that fits in the translation"))
         self.suggestion_button.clicked.connect(self._on_suggestion)
         moves.addWidget(self.suggestion_button)
         moves.addStretch(1)
@@ -367,13 +369,14 @@ class CorrectionsDialog(QDialog):
         return side
 
     def _bottom_row(self) -> QHBoxLayout:
-        hint = QLabel("Corrections are saved as you go. Moves are shown as the book prints them." if self.complete else
-                      "Corrections are saved as you go. They go into the book when its translation is finished.")
-        self.close_button = QPushButton("Close")
+        hint = QLabel(tr("Corrections are saved as you go. Moves are shown as the book prints them.")
+                      if self.complete else
+                      tr("Corrections are saved as you go. They go into the book when its translation is finished."))
+        self.close_button = QPushButton(tr("Close"))
         self.close_button.clicked.connect(self.reject)
-        self.write_button = QPushButton("Write the book again")
+        self.write_button = QPushButton(tr("Write the book again"))
         self.write_button.setObjectName("primary")
-        self.write_button.setToolTip("Make the PDF and the EPUB with the corrections")
+        self.write_button.setToolTip(tr("Make the PDF and the EPUB with the corrections"))
         self.write_button.setVisible(self.complete)
         self.write_button.clicked.connect(self._on_write)
         row = QHBoxLayout()
@@ -389,7 +392,7 @@ class CorrectionsDialog(QDialog):
         row = self.row
         self.model.show_only(self.filter.currentData(), self.search.text())
         shown = self.model.shown
-        self.count.setText(f"{len(shown):,} text{'s' if len(shown) != 1 else ''}")
+        self.count.setText(tr("1 text") if len(shown) == 1 else tr("{n} texts", n=number(len(shown))))
         if shown:
             self._select(shown.index(row) if row in shown else 0)
         else:
@@ -411,8 +414,8 @@ class CorrectionsDialog(QDialog):
             if row.suspects:
                 self.model.changed(row)
         n = self.filter.findData(SUSPECT)
-        self.filter.setItemText(n, "Suspect moves (not checked)" if found is None else
-                                f"Suspect moves ({sum(r.suspect for r in rows):,})")
+        self.filter.setItemText(n, tr("Suspect moves (not checked)") if found is None else
+                                tr("Suspect moves ({n})", n=number(sum(r.suspect for r in rows))))
         if self.filter.currentIndex() == n:
             self.refilter()
         else:
@@ -465,7 +468,7 @@ class CorrectionsDialog(QDialog):
         offer = suggest(self.row, self.editor.toPlainText()) if self.row else None
         self.suggestion_button.setVisible(offer is not None)
         if offer:
-            self.suggestion_button.setText(f"Put {offer[0].better} for {offer[0].read}")
+            self.suggestion_button.setText(tr("Put {better} for {read}", better=offer[0].better, read=offer[0].read))
 
     def _on_suggestion(self):
         offer = suggest(self.row, self.editor.toPlainText())
@@ -474,21 +477,21 @@ class CorrectionsDialog(QDialog):
 
     def _note(self) -> str:
         if self.row is None:
-            return "No text matches." if self.model.rows else "This book has no translated text."
+            return tr("No text matches.") if self.model.rows else tr("This book has no translated text.")
         notes = []
         if not self.editor.toPlainText().strip():
-            notes.append("An empty text is not saved: the translation stays as it was.")
+            notes.append(tr("An empty text is not saved: the translation stays as it was."))
         elif self.row.differs(self.editor.toPlainText()):
-            notes.append("⚠ A move, a link or code of the original is missing from this translation.")
+            notes.append(tr("⚠ A move, a link or code of the original is missing from this translation."))
         text = self.editor.toPlainText()
         for s in self.row.suspects_in(text) if self.row.corrected or self._typed() else self.row.suspects:
-            notes.append(f"⚠ {s.read} cannot be played here; {s.better} can, and the moves after it too. "
-                         "Compare with the page.")
+            notes.append(tr("⚠ {read} cannot be played here; {better} can, and the moves after it too. Compare with "
+                            "the page.", read=s.read, better=s.better))
         if self.row.status == "kept_source":
-            notes.append(f"Left in the original language: {self.row.reason}." if self.row.reason
-                         else "Left in the original language.")
+            notes.append(tr("Left in the original language: {reason}.", reason=said(self.row.reason)) if self.row.reason
+                         else tr("Left in the original language."))
         if self.row.places > 1:
-            notes.append(f"This text is in {self.row.places} places; a correction changes all of them.")
+            notes.append(tr("This text is in {n} places; a correction changes all of them.", n=self.row.places))
         return " ".join(notes)
 
     def save(self):

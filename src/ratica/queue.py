@@ -12,11 +12,12 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from . import contents
-from . import pairs
+from . import pairs, styles
 from .captions import STARS, caption
 from .docmodel import LABEL, Book, letters, text_hash
 from .notation import FIGURINES, is_notation_only, leading, localise
 from .postedit import postedit
+from .terms import terms_in
 from .protect import (book_players, fill_placeholders, is_intact, kept_terms, protect, same_spans,
                       unprotect, with_placeholders)
 
@@ -43,6 +44,14 @@ CREATE TABLE IF NOT EXISTS machine (
     status TEXT NOT NULL,
     reason TEXT NOT NULL
 );
+-- What the styled phrases of a text (``styles``) became in its translation; ``made``: the hash of that translation.
+CREATE TABLE IF NOT EXISTS phrases (
+    hash TEXT NOT NULL,
+    phrase TEXT NOT NULL,
+    words TEXT NOT NULL,
+    made TEXT NOT NULL,
+    PRIMARY KEY (hash, phrase)
+);
 -- The settings the translations were made with (source language, glossary, model), one row each.
 CREATE TABLE IF NOT EXISTS job (
     key TEXT PRIMARY KEY,
@@ -51,10 +60,11 @@ CREATE TABLE IF NOT EXISTS job (
 """
 
 
-def block_key(text: str, keep_terms=()) -> str:
-    """What a text's translation is saved under: the text, and the names of the do-not-translate list that it
-    holds. A name added to the list is kept in the text that has it, which is translated again; no other is."""
-    names = kept_terms(text, keep_terms)
+def block_key(text: str, keep_terms=(), terms=()) -> str:
+    """What a text's translation is saved under: the text, and what it holds of the do-not-translate list and of
+    the reader's glossary (``terms``). A name or a term added there has the texts with it translated again, no
+    other."""
+    names = [*kept_terms(text, keep_terms), *(f"{a}={b}" for a, b in terms_in(text, terms))]
     return text_hash("\0".join([text, *names])) if names else text_hash(text)
 
 
@@ -66,9 +76,9 @@ class JobStore:
             if "reason" not in {row[1] for row in self.db.execute(f"PRAGMA table_info({table})")}:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN reason TEXT NOT NULL DEFAULT ''")
 
-    def load(self, book: Book, keep_terms=(), made_with: dict[str, str] | None = None):
+    def load(self, book: Book, keep_terms=(), made_with: dict[str, str] | None = None, terms=()):
         self._settings(made_with or {})
-        rows = [(b.id, block_key(b.text, keep_terms), b.text, int(b.translatable)) for b in book.blocks]
+        rows = [(b.id, block_key(b.text, keep_terms, terms), b.text, int(b.translatable)) for b in book.blocks]
         # A block whose text changed (new PDF, or improved extraction) starts over; text that
         # was already translated elsewhere is still reused through its hash. A reviewer's translation of the same
         # text stays when only the names to keep changed, and is saved under the new hash.
@@ -206,6 +216,33 @@ class JobStore:
         """Every finished block: its source text, its translation, its status and the reason of the status."""
         return {i: rest for i, *rest in self.db.execute(
             "SELECT id, src, out, status, reason FROM blocks WHERE status != 'pending'")}
+
+    def phrases_to_find(self, book: Book) -> list[tuple[str, str, str]]:
+        """(text, translation, phrase) of each styled phrase not looked for yet in what the model made of its text.
+        A reader's translation has those found in the model's that it still has."""
+        asked = {(h, phrase): made for h, phrase, made in self.db.execute("SELECT hash, phrase, made FROM phrases")}
+        done = {i: out for i, (_, out, status, _) in self.entries().items() if status == "done"}
+        todo = {}
+        for b in book.blocks:
+            if b.runs and b.id in done:
+                made = text_hash(done[b.id])
+                for phrase in styles.phrases_to_ask(b, done[b.id]):
+                    if asked.get((b.hash, phrase)) != made:
+                        todo[b.hash, phrase] = b.text, done[b.id], phrase
+        return list(todo.values())
+
+    def save_phrase(self, text: str, translation: str, phrase: str, words: str):
+        """``words``: what ``phrase`` became; "" when it was not found, so that it is not asked again."""
+        self.db.execute("INSERT OR REPLACE INTO phrases (hash, phrase, words, made) VALUES (?, ?, ?, ?)",
+                        (text_hash(text), phrase, words, text_hash(translation)))
+        self.db.commit()
+
+    def phrases(self) -> dict[str, dict[str, str]]:
+        """{hash of a text: {styled phrase: its words in the translation}}."""
+        found: dict[str, dict[str, str]] = {}
+        for h, phrase, words in self.db.execute("SELECT hash, phrase, words FROM phrases WHERE words != ''"):
+            found.setdefault(h, {})[phrase] = words
+        return found
 
     def is_complete(self, book: Book) -> bool:
         """Every text of ``book``, as it reads now, has its translation."""
@@ -722,14 +759,14 @@ def _name_signs(text: str) -> tuple[int, float] | None:
 
 
 def translate_book(book: Book, store: JobStore, translate, *, slots: int = 1, keep_terms=(), on_progress=None,
-                   should_stop=None, made_with: dict[str, str] | None = None) -> bool:
+                   should_stop=None, made_with: dict[str, str] | None = None, terms=()) -> bool:
     """Translate every pending block of ``book`` with ``translate(text) -> text`` and save it in ``store``.
 
     Returns True when the whole book is done, False when ``should_stop()`` asked to pause;
     work in flight is finished and saved before returning. ``made_with`` names the settings the translation
-    depends on (see ``JobStore._settings``).
+    depends on (see ``JobStore._settings``), ``terms`` the reader's glossary the translator uses.
     """
-    store.load(book, keep_terms, made_with)
+    store.load(book, keep_terms, made_with, terms)
     asks = _pending_asks(book, store, keep_terms)
 
     def report():
@@ -740,7 +777,21 @@ def translate_book(book: Book, store: JobStore, translate, *, slots: int = 1, ke
     todo = _ask_all(asks, store, translate, max(1, slots), should_stop, report)
     if not todo:
         _keep_names(book, store)
+        todo = _find_phrases(book, store, translate, max(1, slots), should_stop)
     return not todo
+
+
+def _find_phrases(book: Book, store: JobStore, translate, slots: int, should_stop) -> list:
+    """Look in the translations for the phrases the book sets in bold, italic or another colour; those left when
+    asked to pause. A translator that cannot ``find`` leaves the text in one style."""
+    find = getattr(translate, "find", None)
+    todo = store.phrases_to_find(book) if find else []
+    with ThreadPoolExecutor(max_workers=slots) as pool:
+        while todo and not (should_stop and should_stop()):
+            batch, todo = todo[:slots], todo[slots:]
+            for asked, words in zip(batch, pool.map(lambda a: find(*a), batch), strict=True):
+                store.save_phrase(*asked, words)
+    return todo
 
 
 class _Asks:

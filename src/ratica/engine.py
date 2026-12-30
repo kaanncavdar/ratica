@@ -14,7 +14,8 @@ from urllib.parse import urlparse
 import psutil
 import requests
 
-from . import lifeline
+from . import lifeline, styles
+from . import terms as own_terms
 from .docmodel import letters
 from .queue import CUT_OFF, REFUSED, TextRefused
 
@@ -312,7 +313,9 @@ def _error(r) -> dict:
 
 
 def make_translator(url: str, source: str, target: str, max_tokens: int = 4096):
-    """Return ``translate(text) -> str`` that calls the chat endpoint of a running llama-server."""
+    """Return ``translate(text) -> str`` that calls the chat endpoint of a running llama-server. The terms of the
+    reader's glossary (``terms``) are asked for in the texts that have them."""
+    reader_terms = own_terms.load(source, target)
     prompt = system_prompt(source, target)
     path = _glossary_file(source, target)  # its terms are in the book's language: the text can be searched for them
     openings = _openings(glossary(source, target)) if path is not None and path.stem == f"{source}-{target}" else []
@@ -325,7 +328,9 @@ def make_translator(url: str, source: str, target: str, max_tokens: int = 4096):
     def translate(text: str, context: str | None = None, tight: bool = True) -> str:
         # A translation is rarely more than ~1.5x its source; the cap stops a model stuck in a loop early.
         limit = min(max_tokens, letters(text) // 2 + 128)
-        system = _instructions(prompt, text, context, tight)
+        named = own_terms.terms_in(text, reader_terms)
+        system = _instructions(prompt, text, context, tight) + own_terms.instruction(named)
+        asked_for = [o for o in openings if not any(t in b for t in o[1] for _, b in named)]  # not invented
         out = ask(system, text, limit)
         if echoes(text, NEVER_ANSWER) or echoes_inside(text, NEVER_ANSWER):  # the book says it: so may its translation
             return out
@@ -336,11 +341,29 @@ def make_translator(url: str, source: str, target: str, max_tokens: int = 4096):
             out = out.strip()
         if _echoed(out, rule[0]):  # still: ask once more without the rule, so it cannot come back
             out = ask(system.replace(f" {NEVER_ANSWER}", ""), text, limit)
-        return _no_invented_opening(ask, system, text, out, openings, target, limit)
+        return _no_invented_opening(ask, system, text, out, asked_for, target, limit)
 
     translate.accepts_context = translate.accepts_tight = True
+    translate.find = make_finder(ask, source, target)
     translate.target, translate.source = target, source
     return translate
+
+
+def make_finder(ask, source: str, target: str):
+    """Return ``find(text, translation, phrase) -> str``: the words of ``translation`` that ``phrase`` of ``text``
+    became, or "" when the model names none that are there (``styles``). ``ask(system, text, limit)`` asks the model."""
+    system = (f"You are given a passage in {language_name(source)}, its translation into {language_name(target)} and a "
+              "phrase of the passage. Output the words of the translation that translate that phrase, copied exactly "
+              "as they are in the translation and nothing else.")
+
+    def find(text: str, translation: str, phrase: str) -> str:
+        asked = f"Passage: {text}\n\nTranslation: {translation}\n\nPhrase: {phrase}"
+        try:
+            words = ask(system, asked, letters(phrase) + 64)
+        except TextRefused:  # too long, or stuck in a loop: the phrase goes without its style
+            return ""
+        return styles.in_translation(phrase, words, translation)
+    return find
 
 
 def _ask_model(session, url: str, system: str, text: str, limit: int) -> str:

@@ -10,6 +10,14 @@ BODY = ("Hash tables store key and value pairs. A hash function maps each key to
         "so lookups take constant time on average.")
 
 
+@pytest.fixture(autouse=True)
+def no_glossary_of_the_reader(tmp_path_factory, monkeypatch):
+    """The tests neither read nor write the glossary of whoever runs them."""
+    from ratica import terms
+    folder = tmp_path_factory.mktemp("glossary")
+    monkeypatch.setattr(terms, "path", lambda source, target: folder / f"{source}-{target}.csv")
+
+
 def write_pages(path, pages):
     """pages: list of lists of (text, fontname, fontsize, y) tuples, written at x=72."""
     doc = pymupdf.open()

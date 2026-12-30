@@ -63,7 +63,9 @@ def fake_server(tmp_path, monkeypatch):
 
 
 def test_the_engine_gives_way_to_the_rest_of_the_computer():
-    with subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE) as proc:
+    # Started at the usual priority: a child of a process that runs below it (GitHub's Windows runner) would be there.
+    usual = subprocess.NORMAL_PRIORITY_CLASS if sys.platform == "win32" else 0
+    with subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE, creationflags=usual) as proc:
         before = psutil.Process(proc.pid).nice()
         engine._lower_priority(proc.pid)
         assert psutil.Process(proc.pid).nice() != before

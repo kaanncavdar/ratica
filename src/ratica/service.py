@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pymupdf
 
-from . import boardfonts, diagram_ocr, hardware, install, paths, textocr
+from . import boardfonts, diagram_ocr, hardware, install, paths, styles, textocr
 from .docmodel import Book, count_words
 from .engine import Engine, EngineConfig, made_with, make_translator
 from .extract import extract
@@ -22,6 +22,7 @@ from .layout import write_layout_pdf
 from .contractions import contract_all
 from .notation import localise_all
 from . import pairs as translation_pairs
+from . import terms as own_terms
 from .queue import JobStore, translate_book
 from .render import write_epub, write_pdf
 from .report import write_report
@@ -247,7 +248,8 @@ def translate_pdf(pdf, lang: str, settings: Settings | None = None, out_dir=None
         diagram_ocr.read_book(book)
     store = JobStore(work / "job.sqlite")
     made = made_with(source, lang, _model_name(settings))
-    store.load(book, keep_terms, made)  # here: what is left to ask tells whether the engine is needed at all
+    terms = own_terms.load(source, lang)  # the reader's glossary, which the translator reads too
+    store.load(book, keep_terms, made, terms)  # here: what is left to ask tells whether the engine is needed at all
     if redo_where:
         store.redo_where(redo_where)
     if review:
@@ -257,9 +259,9 @@ def translate_pdf(pdf, lang: str, settings: Settings | None = None, out_dir=None
 
     def run(url, slots):
         return translate_book(book, store, make_translator(url, source, lang), slots=slots, keep_terms=keep_terms,
-                              on_progress=on_progress, should_stop=should_stop, made_with=made)
+                              on_progress=on_progress, should_stop=should_stop, made_with=made, terms=terms)
 
-    finished = _run_engine(run, settings, server_url, bool(to_ask), work)
+    finished = _run_engine(run, settings, server_url, bool(to_ask or store.phrases_to_find(book)), work)
     result = {"finished": finished, "pdf": None, "epub": None, "report": None, "pairs": None,
               "seconds": time.monotonic() - t0}
     if finished:
@@ -340,7 +342,9 @@ def _write_outputs(book: Book, store: JobStore, result: dict, stem: Path, source
                    notation_style: str, reflow: bool, board):
     """The PDF, the EPUB, the pairs and the review report, named ``stem`` + their suffix, into ``result``. A file
     that cannot be written does not cost the others; then OutputNotWritten names it."""
-    translations = contract_all(localise_all(store.translations(), notation_style, source, lang), lang)
+    saved = store.translations()
+    translations = contract_all(localise_all(saved, notation_style, source, lang), lang)
+    runs = styles.of_book(book, saved, translations, store.phrases())
     first_heading = next((b.id for b in book.blocks if b.kind == "heading"), None)
     book.title = translations.get(first_heading, book.title)
     unplaced: dict[str, str] = {}
@@ -354,10 +358,10 @@ def _write_outputs(book: Book, store: JobStore, result: dict, stem: Path, source
             failed.append((path, e))
 
     if reflow:  # a scan's words are pixels: writing over them would leave them there
-        write("pdf", ".pdf", lambda p: write_pdf(book, translations, p, lang=lang, board=board))
+        write("pdf", ".pdf", lambda p: write_pdf(book, translations, p, lang=lang, board=board, runs=runs))
     else:
-        write("pdf", ".pdf", lambda p: write_layout_pdf(book, translations, p, unplaced))
-    write("epub", ".epub", lambda p: write_epub(book, translations, p, lang=lang, board=board))
+        write("pdf", ".pdf", lambda p: write_layout_pdf(book, translations, p, unplaced, runs))
+    write("epub", ".epub", lambda p: write_epub(book, translations, p, lang=lang, board=board, runs=runs))
     # The pairs for the PGN Tradutor Pro, its moves in each language's letters (see ``pairs``).
     reviewed = store.reviewed()
     verified = {translation_pairs.original_key(b.text, source) for b in book.blocks if b.id in reviewed}
