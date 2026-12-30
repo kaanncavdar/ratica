@@ -99,22 +99,27 @@ class _Spelling:
     def move(self, block_id: str, text: str, start: int, end: int, ply: int | None, glued: bool) -> _Move:
         """The move printed in ``text[start:end]``, after its number."""
         rest = text[start:end]
-        castling = _CASTLING.match(rest)
-        if castling:
-            key, form, size = ("O-O-O", (chess.KING, "O-O-O"), castling.end()) if castling.group(1) else (
-                "O-O", (chess.KING, "O-O"), castling.end())
-        elif m := self.core.match(rest):
-            piece = self.pieces.get(m["piece"], "")
-            promo = self.pieces.get(m["promo"], "") if m["to"][1] in "18" and not piece else ""
-            size = m.end() if promo or not m["promo"] else m.end("to")
-            key = piece + (m["file"] or "") + (m["rank"] or "") + m["to"] + promo
-            form = (chess.Piece.from_symbol(piece or "P").piece_type, m["file"], m["rank"], m["to"], promo)
-        else:
-            size = len(rest.rstrip(_END_MARKS))
-            key, form = re.sub("[x:×]", "", "".join(self.pieces.get(c, c) for c in rest[:size])), None
+        key, form, size = self._parsed(rest)
         read = rest[:size]
         return _Move(block_id, start, start + size, read, ply, glued, key, form, bool(re.search("[x:×]", read)),
                      rest[size:size + 1] in tuple("+#†‡") and rest[size + 1:size + 2] not in tuple("-–−—/"))
+
+    def _parsed(self, rest: str) -> tuple[str, tuple | None, int]:
+        """The ``key`` and the ``form`` of the move that opens ``rest``, and how many characters it takes."""
+        if castling := _CASTLING.match(rest):
+            side = "O-O-O" if castling.group(1) else "O-O"
+            return side, (chess.KING, side), castling.end()
+        if m := self.core.match(rest):
+            return self._piece_move(m)
+        size = len(rest.rstrip(_END_MARKS))
+        return re.sub("[x:×]", "", "".join(self.pieces.get(c, c) for c in rest[:size])), None, size
+
+    def _piece_move(self, m: re.Match) -> tuple[str, tuple, int]:
+        piece = self.pieces.get(m["piece"], "")
+        promo = self.pieces.get(m["promo"], "") if m["to"][1] in "18" and not piece else ""
+        key = piece + (m["file"] or "") + (m["rank"] or "") + m["to"] + promo
+        form = (chess.Piece.from_symbol(piece or "P").piece_type, m["file"], m["rank"], m["to"], promo)
+        return key, form, m.end() if promo or not m["promo"] else m.end("to")
 
     def written(self, san: str, like: str, figurines: bool) -> str:
         """``san`` as the book would print it in place of ``like``."""
@@ -128,47 +133,63 @@ def _ply(number: str, dots: str) -> int:
     return 2 * int(number) + ("…" in dots or dots.count(".") > 1)
 
 
-def _moves_of(block, spelling: _Spelling) -> list:
-    """The moves of a text in order, with "(" and ")" where the book opens and closes a variation."""
-    text, out, last, ply = block.text, [], 0, None
+class _Reader:
+    """Reads the moves of a text in order, with "(" and ")" where the book opens and closes a variation."""
 
-    def between(a: int, b: int):
-        nonlocal ply
-        gap, begin = text[a:b], a
-        word = _WORD.match(gap)
-        # A word where a move should be: right after a number, or alone between two moves.
-        alone = bool(out) and isinstance(out[-1], _Move) and gap.strip() == (word and word.group(1))
-        if word and (ply is not None or alone) and _GARBLED.fullmatch(word.group(1)):
-            out.append(spelling.move(block.id, text, a + word.start(1), a + word.end(1), ply, ply is None))
-            begin, ply = a + word.end(), None
-        rest = text[begin:b]
-        out.extend("(" if c in "([" else ")" for c in rest if c in "()[]")
+    def __init__(self, block, spelling: _Spelling):
+        self.block, self.text, self.spelling = block, block.text, spelling
+        self.out: list = []
+        self.ply: int | None = None  # of the move to come, when its number was printed
+
+    def read(self) -> list:
+        last = 0
+        for kind, start, end in notation.tokens(self.text):
+            if kind in ("number", "move", "broken"):
+                glued = self._between(last, start) and last > 0
+                self._token(kind, start, end, glued)
+                last = end
+        self._between(last, len(self.text))
+        return self.out
+
+    def _move(self, start: int, end: int, glued: bool) -> None:
+        self.out.append(self.spelling.move(self.block.id, self.text, start, end, self.ply, glued))
+        self.ply = None
+
+    def _token(self, kind: str, start: int, end: int, glued: bool) -> None:
+        number = _NUMBER.match(self.text, start, end) if kind != "broken" else None
+        if number:
+            self.ply, start = _ply(*number.groups()), number.end()
+        elif dots := re.match(r"[.…]+", self.text[start:end]):
+            start += dots.end()
+            if self.ply is not None and self.ply % 2 == 0:
+                self.ply += 1
+        if kind != "number":
+            self._move(start, end, glued)
+
+    def _between(self, start: int, end: int) -> bool:
+        """Read what is between two tokens; whether the moves on its two sides follow each other."""
+        rest = self.text[self._garbled(start, end):end]
+        self.out.extend("(" if c in "([" else ")" for c in rest if c in "()[]")
+        if bare := _BARE_NUMBER.search(rest):
+            self.ply = 2 * int(bare.group(1))
+            return False
         glued = _GLUE.fullmatch(rest) is not None
-        bare = _BARE_NUMBER.search(rest)
-        if bare:
-            ply = 2 * int(bare.group(1))
-            glued = False
-        elif not glued:
-            ply = None
+        if not glued:
+            self.ply = None
         return glued
 
-    for kind, start, end in notation.tokens(text):
-        if kind not in ("number", "move", "broken"):
-            continue
-        glued = between(last, start) and last > 0
-        number = _NUMBER.match(text, start, end) if kind != "broken" else None
-        begin = start
-        if number:
-            ply, begin = _ply(*number.groups()), number.end()
-        elif dots := re.match(r"[.…]+", text[start:end]):
-            begin += dots.end()
-            ply = ply + 1 if ply is not None and ply % 2 == 0 else ply
-        if kind != "number":
-            out.append(spelling.move(block.id, text, begin, end, ply, glued))
-            ply = None
-        last = end
-    between(last, len(text))
-    return out
+    def _garbled(self, start: int, end: int) -> int:
+        """Read the word where a move should be, right after a number or alone between two moves; where it ends, or
+        ``start`` if there is none."""
+        gap = self.text[start:end]
+        word = _WORD.match(gap)
+        if not word or not _GARBLED.fullmatch(word.group(1)):
+            return start
+        alone = bool(self.out) and isinstance(self.out[-1], _Move) and gap.strip() == word.group(1)
+        if self.ply is None and not alone:
+            return start
+        self._move(start + word.start(1), start + word.end(1), self.ply is None)
+        return start + word.end()
 
 
 class _Follower:
@@ -302,19 +323,26 @@ class _Follower:
             enough = CONFIRM_GARBLED if straight else CONFIRM_GARBLED_JUMP
         else:
             enough = max(CONFIRM, LINE - (len(self.line) if straight else 0))
+        for cost, move, position, legal, between in self._mends(line):
+            if best and cost >= best[0]:
+                continue
+            after = self._replayed([self._after(position, legal)], between)
+            if after and self._goes_on(after, ahead, enough):
+                best = cost, move, position.board.san(legal).rstrip("+#"), after
+        return best[1:] if best else None
+
+    def _mends(self, line: list):
+        """The legal moves like one of ``line``, from its last move back to one already mended: (cost, the move
+        printed, its position, the legal move, the moves of the line after it)."""
         for back, (move, where) in enumerate(reversed(line)):
             if move in self.found:
-                break
+                return
             between = [m for m, _ in line[len(line) - back:]]
             for position in where:
                 for legal in position.board.legal_moves:
                     cost = _cost(position.board, legal, move) + STEP_BACK * back
-                    if cost > MAX_COST or best and cost >= best[0]:
-                        continue
-                    after = self._replayed([self._after(position, legal)], between)
-                    if after and self._goes_on(after, ahead, enough):
-                        best = cost, move, position.board.san(legal).rstrip("+#"), after
-        return best[1:] if best else None
+                    if cost <= MAX_COST:
+                        yield cost, move, position, legal, between
 
     def _replayed(self, here: list[_Position], moves: list[_Move]) -> list[_Position]:
         for move in moves:
@@ -401,7 +429,7 @@ def _suspects(book: Book, source: str) -> tuple[list[Suspect], int]:
         if b.fen or b.kind in ("diagram", "image"):
             events.append(b.fen.split(" ")[0])
         elif b.translatable and b.kind not in ("header", "picture"):
-            events += _moves_of(b, spelling)
+            events += _Reader(b, spelling).read()
     follower = _Follower(events)
     follower.run()
     if len(follower.found) > max(3, TOO_MANY * follower.followed):

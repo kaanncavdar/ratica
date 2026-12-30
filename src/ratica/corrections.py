@@ -484,21 +484,25 @@ class CorrectionsDialog(QDialog):
     def _note(self) -> str:
         if self.row is None:
             return tr("No text matches.") if self.model.rows else tr("This book has no translated text.")
-        notes = []
-        if not self.editor.toPlainText().strip():
-            notes.append(tr("An empty text is not saved: the translation stays as it was."))
-        elif self.row.differs(self.editor.toPlainText()):
-            notes.append(tr("⚠ A move, a link or code of the original is missing from this translation."))
-        text = self.editor.toPlainText()
-        for s in self.row.suspects_in(text) if self.row.corrected or self._typed() else self.row.suspects:
-            notes.append(tr("⚠ {read} cannot be played here; {better} can, and the moves after it too. Compare with "
-                            "the page.", read=s.read, better=s.better))
+        notes = self._text_notes(self.editor.toPlainText())
         if self.row.status == "kept_source":
             notes.append(tr("Left in the original language: {reason}.", reason=said(self.row.reason)) if self.row.reason
                          else tr("Left in the original language."))
         if self.row.places > 1:
             notes.append(tr("This text is in {n} places; a correction changes all of them.", n=self.row.places))
         return " ".join(notes)
+
+    def _text_notes(self, text: str) -> list[str]:
+        """What is wrong with the translation as it is in the editor."""
+        notes = []
+        if not text.strip():
+            notes.append(tr("An empty text is not saved: the translation stays as it was."))
+        elif self.row.differs(text):
+            notes.append(tr("⚠ A move, a link or code of the original is missing from this translation."))
+        for s in self.row.suspects_in(text) if self.row.corrected or self._typed() else self.row.suspects:
+            notes.append(tr("⚠ {read} cannot be played here; {better} can, and the moves after it too. Compare with "
+                            "the page.", read=s.read, better=s.better))
+        return notes
 
     def save(self):
         """Save what was typed, if anything."""

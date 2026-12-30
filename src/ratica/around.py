@@ -38,18 +38,22 @@ def bands(rect: pymupdf.Rect, pictures: list[pymupdf.Rect], size: float, line: f
     cuts = sorted({rect.y0, rect.y1, *(y for h in holes for y in (h.y0, h.y1) if rect.y0 < y < rect.y1)})
     out: list[pymupdf.Rect] = []
     for y0, y1 in zip(cuts, cuts[1:]):
-        x, free = rect.x0, []
-        for h in sorted((h for h in holes if h.y0 < y1 - 0.01 and h.y1 > y0 + 0.01), key=lambda h: h.x0):
-            free.append((x, h.x0))
-            x = max(x, h.x1)
-        x0, x1 = max([*free, (x, rect.x1)], key=lambda f: f[1] - f[0])
+        x0, x1 = _widest_room(rect, [h for h in holes if h.y0 < y1 - 0.01 and h.y1 > y0 + 0.01])
         if x1 - x0 < MIN_BAND * size:
             continue
-        if out and abs(out[-1].x0 - x0) < 0.5 and abs(out[-1].x1 - x1) < 0.5 and abs(out[-1].y1 - y0) < 0.5:
+        if out and max(abs(out[-1].x0 - x0), abs(out[-1].x1 - x1), abs(out[-1].y1 - y0)) < 0.5:
             out[-1].y1 = y1
         else:
             out.append(pymupdf.Rect(x0, y0, x1, y1))
     return [b for b in out if b.height >= 0.95 * line]
+
+
+def _widest_room(rect: pymupdf.Rect, holes: list[pymupdf.Rect]) -> tuple[float, float]:
+    x, free = rect.x0, []
+    for h in sorted(holes, key=lambda h: h.x0):
+        free.append((x, h.x0))
+        x = max(x, h.x1)
+    return max([*free, (x, rect.x1)], key=lambda f: f[1] - f[0])
 
 
 def line_step(part) -> float:
