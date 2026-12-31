@@ -18,7 +18,7 @@ from statistics import median
 
 import pymupdf
 
-from . import chessfonts, contents, glyph_images, notation, pictures, picturetext, positions, scanned, sideways, styles
+from . import chessfonts, contents, frames, glyph_images, notation, pictures, picturetext, positions, scanned, sideways, styles
 from . import textocr
 from .docmodel import LABEL, Block, Book, Part
 
@@ -2360,6 +2360,7 @@ def _arranged(doc, blocks, page_dicts, scans, listed, words, picture_text: bool)
     blocks = _merge(blocks, words, scans)
     _join_drop_caps(blocks, words)
     _mark_centred(blocks, page_dicts, listed)
+    frames.mark(doc, blocks, listed | scans)
     blocks = _picture_diagrams(doc, blocks)
     # Only the pages that got a text layer are translated: a page without one stays out, diagrams and all.
     blocks = _scan_diagrams(doc, blocks, _layered(blocks, scans))

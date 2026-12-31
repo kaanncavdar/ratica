@@ -42,6 +42,9 @@ INSET = 0.8  # points; keeps the removal from touching neighbouring text
 # beside the translation: the erasing goes this far past the box (in font sizes), short of text that stays.
 TRAIL = 0.35
 GAP = 2.0  # points kept free around other content
+FRAME_AIR = 0.4  # font sizes kept free between a text and the side of the box or circle it is centred in
+FRAME_ONE_LINE = 0.95  # in a box, a one-line text shrinks only down to this before it wraps, if it then fits better
+X_HEIGHT = 0.35  # font sizes: the middle of a line's letters above its baseline
 # Some fonts claim far taller lines than their letters (a figurine font, 2 sizes; one of a magazine, 6): their
 # boxes reach over the lines above and below. A line taller than TALL font sizes counts from ABOVE to BELOW its
 # baseline only.
@@ -377,6 +380,7 @@ class Placement:
     align: str = ""
     given: Part | None = None  # the part as the caller gave it; ``part`` may be a moved copy (``_inline_labels``)
     joined: tuple = ()  # the parts written with it as one text (``_join_flowing``), as the caller gave them
+    framed: bool = False  # placed about its own middle in its box or circle (``_plan_framed``): its size is settled
     rooms: tuple = ()  # the places the text flows through, one after the other, instead of ``rect`` (``around``)
 
 
@@ -437,7 +441,7 @@ def _beside(items, i: int, lab: Part) -> int | None:
     """Which of ``items`` starts on the line of ``lab`` (the ``i``-th), right after it; None if none does."""
     for j, (par, _, _) in enumerate(items):
         first = _boxes(par)[0]
-        if (j == i or par.page != lab.page or abs(first.y0 - lab.rect[1]) > 3
+        if (j == i or par.page != lab.page or par.frame != lab.frame or abs(first.y0 - lab.rect[1]) > 3
                 or not (lab.rect[2] <= first.x0 + 2 and first.x0 - lab.rect[2] < 4 * par.size)):
             continue
         return j
@@ -485,9 +489,9 @@ def _flows_on(a: Part, b: Part, a_text: str, label: bool = False, stays=()) -> s
 
 def _never_one(a: Part, b: Part) -> bool:
     """Whether ``a`` and ``b`` are two texts wherever they stand: on two pages, in pictures, rows of contents,
-    centred, or in sizes far apart."""
+    centred, in two boxes (or one in a box and one out of it), or in sizes far apart."""
     return bool(a.page != b.page or a.fill is not None or b.fill is not None or a.leader or b.leader or a.centred
-                or b.centred or abs(a.size - b.size) > 0.15 * max(a.size, b.size))
+                or b.centred or a.frame != b.frame or abs(a.size - b.size) > 0.15 * max(a.size, b.size))
 
 
 def _stays_inside(a: Part, b: Part, stays) -> bool:
@@ -778,6 +782,10 @@ def _others(items, i: int, stays) -> list[pymupdf.Rect]:
 
 
 def _plan_text(page, obs, part: Part, block: Block, body: str, others, entries: bool) -> Placement:
+    if part.frame and part.centred and _alone_in_frame(part, obs, others):
+        framed = _plan_framed(part, block, body)
+        if framed:
+            return framed
     area = _own_area(part, others, obs.shapes)
     cut = area != pymupdf.Rect(part.rect)
     own = area + (0, 0, 1, 2) if cut else _own_box(part)
@@ -792,6 +800,75 @@ def _plan_text(page, obs, part: Part, block: Block, body: str, others, entries: 
         if flowing:
             return flowing
     return Placement(part, block, body, rect, need, "")
+
+
+def _alone_in_frame(part: Part, obs: Obstacles, others) -> bool:
+    """Whether nothing else is written or pictured in the text's box or circle."""
+    own, frame = _boxes(part), pymupdf.Rect(part.frame)
+    return not any((o & frame).get_area() > 0.2 * o.get_area() and not any((o & b).get_area() > 0.5 * min(
+        o.get_area(), b.get_area()) for b in own) for o in [*obs.lines, *others] if not o.is_empty)
+
+
+def _plan_framed(part: Part, block: Block, body: str) -> Placement | None:
+    """A text centred alone in a box or circle: written about its own middle, at the largest size that fits there. It
+    wraps rather than shrink. None when the frame is too small for it."""
+    css, middle = _css(part, block), _line_middle(part)
+    need, room = 0.0, None
+    for rect in _frame_rooms(part, middle):
+        scale = _needed_scale(body, css, rect)
+        if scale > need + 0.005:
+            need, room = scale, rect
+        if need >= 0.999:
+            break
+    if room is None or need < _min_scale(block):
+        return None
+    if part.lines == 1:
+        wide = _frame_room(part, middle, _leading(part))
+        line = min(1.0, (wide.width - 1) / max(_text_width(body, part, block), 1)) if wide else 0.0
+        if line >= min(FRAME_ONE_LINE, need):
+            need, room = line, wide
+    css = _css(part, block, need)
+    tall = pymupdf.Rect(room.x0, 0, room.x1, part.frame[3] - part.frame[1] + 2 * part.size)
+    baselines = [y for _, y in _written(body, css, tall)]
+    if not baselines:
+        return None
+    first = middle + X_HEIGHT * part.size * need - (max(baselines) - min(baselines)) / 2
+    top = first - (part.ascent or _baseline_offset(css))  # ``_places`` puts the first baseline ``ascent`` below it
+    return Placement(part, block, body, pymupdf.Rect(room.x0, top, room.x1, top + tall.height), need, framed=True)
+
+
+def _line_middle(part: Part) -> float:
+    """The height of the middle of the text's lines: halfway from the first line's letters to the last one's."""
+    boxes = _boxes(part)
+    first = part.rect[1] + (part.ascent or part.size)
+    return first + (boxes[-1].y0 - boxes[0].y0) / 2 - X_HEIGHT * part.size
+
+
+def _frame_rooms(part: Part, middle: float) -> list[pymupdf.Rect]:
+    """The rooms for a text about ``middle`` in its frame: all of a box; in a circle, from low and wide to high and
+    narrow."""
+    height, step = part.frame[3] - part.frame[1], _leading(part)
+    if not part.frame_round:
+        half = min(middle - part.frame[1], part.frame[3] - middle)
+        heights = [max(2 * (half - GAP / 2), step)]
+    else:
+        heights = [step * n / 2 for n in range(2, int(2 * height / step) + 1)]
+    return [room for h in heights if (room := _frame_room(part, middle, h))]
+
+
+def _frame_room(part: Part, middle: float, height: float) -> pymupdf.Rect | None:
+    """The widest room ``height`` tall about ``middle`` in the text's frame, about the text's own middle."""
+    x0, y0, x1, y1 = part.frame
+    air = FRAME_AIR * part.size
+    if part.frame_round:  # as wide as the circle where the room's corners meet it
+        off = (abs(middle - (y0 + y1) / 2) + height / 2) / ((y1 - y0) / 2)
+        if off >= 1:
+            return None
+        cut = (x1 - x0) / 2 * (1 - (1 - off * off) ** 0.5)
+        x0, x1 = x0 + cut, x1 - cut
+    centre = (part.rect[0] + part.rect[2]) / 2
+    half = min(centre - x0, x1 - centre) - air
+    return pymupdf.Rect(centre - half, middle - height / 2, centre + half, middle + height / 2) if half > air else None
 
 
 def _flowing(page, part: Part, block: Block, body: str, rect, boxes: list, need: float) -> Placement | None:
@@ -823,6 +900,9 @@ def _grown(page, obs, part: Part, body: str, css: str, own, area, cut: bool, lim
         room = room_for(pymupdf.Rect(part.rect), obs, page.rect, 1, grow_down=False, centred=part.centred) | own
         room = _ends_in_time(room, own, limit)
         need, rect = max((need, rect), (_needed_scale(body, css, room), room), key=lambda c: c[0])
+        if part.frame and need < FRAME_ONE_LINE:  # the free space of its box is there to be used
+            room = room_for(area, obs, page.rect, 1, centred=part.centred) | own
+            need, rect = max((need, rect), (_needed_scale(body, css, room), room), key=lambda c: c[0])
     if need < (ONE_LINE_SCALE if part.lines == 1 else 0.999):  # too long: use free space around it first
         lines = max(round(area.height / _leading(part)), 1) if cut else part.lines
         room = room_for(area, obs, page.rect, lines, centred=part.centred) | own
@@ -863,6 +943,8 @@ def _body_groups(plans, labels, entries: bool) -> dict:
     """The paragraphs of the page by style; a line of a list or of a page of contents, and a label, stay apart."""
     groups = defaultdict(list)
     for i, p in enumerate(plans):
+        if p.framed:
+            continue
         apart = p.part.lines == 1 and (p.block.kind != "paragraph" or i in labels or entries)
         if p.block.kind in BODY_KINDS and p.scale >= MIN_SCALE and not apart:
             groups[(round(p.part.size, 1), p.part.serif, p.part.bold)].append(p)
