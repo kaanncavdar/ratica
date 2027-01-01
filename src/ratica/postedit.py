@@ -29,6 +29,10 @@ SQUARES = tuple(f + r for f in "abcdefgh" for r in "12345678")
 # the end of a sentence "Não." is an answer ("14...d5? Não. 15.Cxd5").
 _NUMBER = re.compile(r"(?<![\w#])(?:N[oº]\.|[Nn]\.|(?<=[a-zí] )Não\.|n\.º|nº\.)\s?(?=\d)")
 _OPENS = re.compile(r"(?:^|[.!?)]\s+)$")  # a sentence starts here: "Nº", else "nº"
+# "the d1- and f1-squares", "the c- and d-files": the model copies the hanging hyphens. Only in a list of squares or
+# files: "the plan ...Kh8-...Rg8" keeps its own.
+_SQUARE_LIST = re.compile(r"(?<![^\s(“\"])[a-h][1-8]?-?(?:(?:, (?:e |ou )?| e | ou | nem )[a-h][1-8]?-?)+"
+                          r"(?=[\s,.;:)”\"]|$)(?: (?=[,.;:)]))?")
 _GAME_HASH = re.compile(r"\b(Partida|Problema|Exercício|Diagrama|Estudo)\s?#\s?(?=\d)")
 
 
@@ -155,6 +159,7 @@ def postedit(text: str, target: str | None) -> str:
     out = _apply(_agreeing(text) if target == "pt" else text, table)
     if target == "pt":
         out = re.sub(r"\bIgualar é(?=\s\d)", "Igual é", out)  # "Igual é 12.Bxe4", but "Igualar é fácil"
+        out = _SQUARE_LIST.sub(lambda m: m[0].replace("-", "").rstrip() if "-" in m[0] else m[0], out)
         out = _GAME_HASH.sub(r"\1 nº ", out)
         out = _NUMBER.sub(lambda m: "Nº " if _OPENS.search(out, 0, m.start()) else "nº ", out)
         out = re.sub(r"(?<!\w)([Nn]º)(?=\d)", r"\1 ", out)  # "nº12" → "nº 12"
