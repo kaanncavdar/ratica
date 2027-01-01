@@ -542,6 +542,9 @@ def _model(seen, answer=lambda t: f"<{t}>", source="en", target="pt"):
     ("Black to play and win. Find the key move", "As pretas jogam e ganham. <Find the key move>", ["Find the key move"]),
     ("Game #12 Kasparov wins", "Partida nº 12 <Kasparov wins>", ["Kasparov wins"]),
     ("(diagram)", "(diagrama)", []),
+    ("Diagram 234", "Diagrama 234", []),
+    ("Diagram 12.3: White to move", "Diagrama 12.3: As brancas jogam", []),
+    ("Diagram 7 shows the plan", "<Diagram 7 shows the plan>", ["Diagram 7 shows the plan"]),
     ("White to move would be in zugzwang", "<White to move would be in zugzwang>",
      ["White to move would be in zugzwang"]),
 ])
