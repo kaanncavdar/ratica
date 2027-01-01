@@ -1,10 +1,11 @@
 """The fixed captions of puzzle books, translated without the model.
 
-"White to move", "Black to play and win", "(diagram)", "Hint:" and "Game #12" read the same in every book, and the
-model got them wrong: the difficulty stars around them came back lost ("White to move **" → "As brancas jogam"),
-the hint after the caption was dropped ("White to move Hint: Teamwork…" → "As brancas jogam"), "Hint:" stayed in
-English or came back "Nenhuma tradução.", and "Game #" became "Partida #". A caption that opens a text is written
-from a table; the rest of the text goes to the model on its own.
+"White to move", "Black to play and win", "(diagram)", "Diagram 12", "Hint:" and "Game #12" read the same in every
+book, and the model got them wrong: the difficulty stars around them came back lost ("White to move **" → "As
+brancas jogam"), the hint after the caption was dropped ("White to move Hint: Teamwork…" → "As brancas jogam"),
+"Hint:" stayed in English or came back "Nenhuma tradução.", "Game #" became "Partida #" and "Diagram 234"
+"(diagrama) 234". A caption that opens a text is written from a table; the rest of the text goes to the model on
+its own.
 """
 import re
 
@@ -32,6 +33,7 @@ _CAPTIONS = {
     ("en", "pt"): [
         (_SIDE_EN, lambda m: _side_to_move(m.group("side"), m.group("aim")), False),
         (re.compile(r"\(diagram\)", re.I), lambda m: "(diagrama)", True),
+        (re.compile(r"Diagram (\d+(?:\.\d+)?)\b"), lambda m: f"Diagrama {m.group(1)}", False),
         (re.compile(r"Hint:"), lambda m: "Dica:", True),
         (re.compile(r"Game\s?#\s?(\d{1,4})\b"), lambda m: f"Partida nº {m.group(1)}", True),
     ],
