@@ -36,11 +36,12 @@ class Reader:
 
     def __init__(self, text):
         self.text, self.read, self.broken = text, [], set()
+        self.error = subprocess.TimeoutExpired("tesseract", 1)
 
     def page(self, exe, tmp, lang, i):
         self.read.append(i)
         if i in self.broken:
-            raise subprocess.TimeoutExpired("tesseract", 1)
+            raise self.error
         with pymupdf.open() as doc:
             doc.new_page(width=300, height=400).insert_textbox((20, 20, 280, 380), self.text(i), fontsize=8,
                                                                render_mode=3)
@@ -97,8 +98,10 @@ def test_another_language_begins_anew_but_not_one_there_is_no_data_for(tmp_path,
     assert sorted(reader.read) == list(range(6))
 
 
-def test_a_page_that_cannot_be_read_does_not_stop_the_others_and_can_be_tried_again(tmp_path, reader):
+@pytest.mark.parametrize("error", [subprocess.TimeoutExpired("tesseract", 1), MemoryError()])
+def test_a_page_that_cannot_be_read_does_not_stop_the_others_and_can_be_tried_again(tmp_path, reader, error):
     pdf = _scan(tmp_path / "a.pdf", 4)
+    reader.error = error
     reader.broken = {2}
     copy = textocr.readable(pdf, "en")
     assert textocr.unread(copy) == [2] and textocr.outdated(pdf, copy)

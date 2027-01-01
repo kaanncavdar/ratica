@@ -489,7 +489,7 @@ def _read_pages(exe, doc, pages: list[int], book: glyph_ocr.Print, glyphs, kept:
                 layer, hocr = page.result()
                 if glyphs is not None:  # the figurines Tesseract cannot read, from ChessVisionOFF's glyph model
                     layer, changed = glyph_ocr.fix_figurines(layer, hocr, _png_gray(picture), glyphs, book)
-            except (subprocess.SubprocessError, OSError, RuntimeError, ValueError) as e:
+            except (subprocess.SubprocessError, OSError, RuntimeError, ValueError, MemoryError) as e:
                 failed.append(i)
                 error = error or e
             else:
