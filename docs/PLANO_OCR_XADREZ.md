@@ -200,8 +200,24 @@ certeza; e a peça da captura que ficou numa palavra à parte (`4 :b6`) volta ao
 
 - As regras foram feitas olhando estas páginas: o número que vale para livro novo é o das fechadas.
 - P7: falta *Vishy* para os 95% pedidos (67 lances em 2 páginas; o plano já previa folhas a mais). Segue desligado por padrão.
-- G3: três livros seguem abaixo de 97%, então a primeira condição vale; falta medir a do P12.
+- G3: três livros seguem abaixo de 97%, então a primeira condição vale; a do P12, medida abaixo, não.
 - Resta: a dama de Gallagher lida como rei, e as setas e ∆ de Karpov 1.
+
+**Portão G3, 01/01/2027: não passou.** A etapa 3 (P10 a P13) não começa. Regra do P12 com as mudanças pedidas no passo,
+rodada fora do aplicativo nas mesmas 16 páginas (`bench/ocr_medicoes/g3.py`):
+
+| Livro abaixo de 97% | perdidos hoje | recuperados | o PP-OCRv6 leu |
+|---|---|---|---|
+| Flores Rios | 6 | 1 | 3 |
+| Gallagher | 6 | 2 | 2 |
+| *Vishy* | 5 | 1 | 4 |
+| **Soma** | **17** | **4 (24%; o portão pede um terço, 6)** | 9 |
+
+- Nos 8 livros: 5 dos 42 perdidos voltam (1712 → 1717 de 1754); a mais, 24 → 22; números errados, 11 → 11.
+- Em Flores Rios e *Vishy*, os 5 que o PP-OCRv6 leu e a regra deixou estão em linhas que ela não acha duvidosas: o lance
+  errado é bem formado (`♖ce8` por `♖c8`) ou já não parece lance (`£5` por `f5`).
+- A amostra é pequena: faltaram 2 lances para o portão. Um detector de dúvida mais largo só se reabre com páginas novas,
+  porque seria ajustado olhando estas.
 
 Um PR por linha. "Precisa de" é a dependência real; o que não depende pode andar junto.
 
