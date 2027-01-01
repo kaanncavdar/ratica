@@ -37,8 +37,8 @@ BOARD_DPI = 100
 BOARD_CONTRAST = 0.03  # a board's squares alternate; prose in a dense block does not (its contrast is 0)
 MIN_PAGES = 2  # a picture over a page or two (a cover, a photograph) does not make the book a scan …
 MIN_SHARE = 0.1  # … nor pictures over less than this share of its pages
-SAMPLE_PAGES = 3  # pages read in English first, to tell the book's language
-VERSION = 8  # of the copy: a new version reads the books again
+SAMPLE_PAGES = 3  # pages read first, to tell the book's language and what its pieces are printed with
+VERSION = 9  # of the copy: a new version reads the books again
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 # Ratica's language codes and Tesseract's names for their trained data.
@@ -244,24 +244,31 @@ def _sample(pages: list[int]) -> list[int]:
     return middle[::step][:SAMPLE_PAGES]
 
 
-def choose_language(exe, doc, pages: list[int], installed: set[str], source: str | None = None) -> str:
-    """Tesseract's language for the book: the source language when it is given, else the one a few pages read
-    in English look like; English when its data is not installed."""
-    if source and source != "auto":
-        code = source
-    else:
-        text = []
-        with tempfile.TemporaryDirectory() as tmp:
-            for i in _sample(pages):
-                png = Path(tmp) / f"s{i}.png"
-                _page_image(doc[i], board_regions(doc[i]), png)
-                lang = "eng" if "eng" in installed else sorted(installed)[0]
-                text.append(_run([exe, png, "stdout", "-l", lang, "--dpi", DPI]).stdout.decode("utf-8", "replace"))
-        code = detect_language(" ".join(text)) or "en"
-    want = TESSERACT_LANGS.get(code)
-    if want in installed:
-        return want
-    return "eng" if "eng" in installed else sorted(installed)[0]
+def _sampled(exe, doc, pages: list[int], lang: str) -> list[tuple[str, np.ndarray]]:
+    """A few of ``pages`` read in ``lang``: each one's hOCR and its picture."""
+    with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(SAMPLE_PAGES) as pool:
+        some = _sample(pages)
+        for i in some:
+            _page_image(doc[i], board_regions(doc[i]), Path(tmp) / f"p{i}.png")
+        read = list(pool.map(lambda i: _tesseract_page(exe, tmp, lang, i)[1], some))
+        return [(hocr, _png_gray(Path(tmp) / f"p{i}.png").copy()) for i, hocr in zip(some, read)]
+
+
+def survey(exe, doc, pages: list[int], installed: set[str], source: str | None = None, glyphs=None
+           ) -> glyph_ocr.Print:
+    """What the book is printed with, from a few of its pages: Tesseract's language for it (the source language when
+    it is given, else the one the pages read in English look like; English when its data is not installed) and, with
+    the glyph model, whether its pieces are figurines or letters."""
+    english = "eng" if "eng" in installed else sorted(installed)[0]
+    given = TESSERACT_LANGS.get(source) if source and source != "auto" else None
+    if source and source != "auto" and glyphs is None:  # nothing to learn from the pages
+        return glyph_ocr.Print("", given if given in installed else english)
+    sample = _sampled(exe, doc, pages, given if given in installed else english)
+    if not source or source == "auto":
+        words = " ".join(w.text for hocr, _ in sample for w in glyph_ocr._hocr_words(hocr))
+        given = TESSERACT_LANGS.get(detect_language(words) or "en")
+    lang = given if given in installed else english
+    return glyph_ocr.Print(glyph_ocr.family(sample, glyphs) if glyphs is not None else "", lang)
 
 
 def cache_path(pdf: Path) -> Path:
@@ -308,13 +315,14 @@ def searchable(pdf, source: str | None = None, on_progress=None, should_stop=Non
         pages = unread_pages(doc)
         if not pages:
             return None
-        lang = choose_language(exe, doc, pages, installed, source)
-        read = _read_pages(exe, doc, pages, lang, on_progress, should_stop)
+        glyphs = glyph_ocr.load()
+        book = survey(exe, doc, pages, installed, source, glyphs)
+        read = _read_pages(exe, doc, pages, book, glyphs, on_progress, should_stop)
         if read is None:
             return None
         layers, boards, glyphs, figurines = read
         _lay_over(doc, pages, layers)
-        info = {"unidade": "pt", "ocr": "tesseract", "lingua": lang, "lidas": pages, "figurinhas": figurines,
+        info = {"unidade": "pt", "ocr": "tesseract", "lingua": book.lang, "familia": book.family, "lidas": pages, "figurinhas": figurines,
                 "glifos": glyphs, "paginas": _boxes(pages, boards)}
         return _saved_copy(doc, pdf, info)
 
@@ -331,10 +339,10 @@ def _boxes(pages: list[int], boards: dict[int, list[pymupdf.Rect]]) -> dict[str,
     return {str(i): [{"bbox": [round(v, 2) for v in r]} for r in boards[i]] for i in pages}
 
 
-def _read_pages(exe, doc, pages: list[int], lang: str, on_progress, should_stop) -> tuple | None:
+def _read_pages(exe, doc, pages: list[int], book: glyph_ocr.Print, glyphs, on_progress, should_stop) -> tuple | None:
     """Tesseract's text-only page of each page (index -> PDF bytes), the diagrams hidden from it on each, whether
     the glyph model put the figurines right and how many words it changed; None when ``should_stop`` said so."""
-    glyphs, figurines = glyph_ocr.load(), 0
+    figurines = 0
     boards = {}
     layers = {}
     workers = max(1, min(len(pages), (os.cpu_count() or 2) // 2))
@@ -345,14 +353,14 @@ def _read_pages(exe, doc, pages: list[int], lang: str, on_progress, should_stop)
                 return None
             boards[i] = board_regions(doc[i])
             _page_image(doc[i], boards[i], Path(tmp) / f"p{i}.png")
-            futures[i] = pool.submit(_tesseract_page, exe, tmp, lang, i)
+            futures[i] = pool.submit(_tesseract_page, exe, tmp, book.lang, i)
         for n, i in enumerate(pages, start=1):
             if _stopped(pool, should_stop):
                 return None
             layers[i], hocr = futures[i].result()
             if glyphs is not None:  # the figurines Tesseract cannot read, from ChessVisionOFF's glyph model
                 layers[i], changed = glyph_ocr.fix_figurines(layers[i], hocr, _png_gray(Path(tmp) / f"p{i}.png"),
-                                                             glyphs)
+                                                             glyphs, book)
                 figurines += changed
             if on_progress:
                 on_progress(n, len(pages))

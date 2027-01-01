@@ -503,3 +503,87 @@ def test_a_page_of_many_glyphs_is_read_in_parts(tmp_path):
     classifier._batch = lambda g: sizes.append(len(g)) or part(g)
     whole = classifier.probabilities(glyphs)
     assert sizes == [glyph_ocr.BATCH, 3] and np.allclose(whole[-3:], part(glyphs[-3:]), atol=1e-6)
+
+
+class Doubting(FakeGlyphs):
+    """The network less sure of some glyphs: {character: how surely it is seen}."""
+
+    def __init__(self, **less):
+        super().__init__()
+        self.less = less.get("less", {})
+
+    def probabilities(self, glyphs):
+        p = super().probabilities(glyphs)
+        for row in p:
+            best = self.classes[int(row.argmax())]
+            if best in self.less and row.max() > 0.9:
+                row[row.argmax()] = self.less[best]
+        return p
+
+
+@pytest.mark.parametrize("family, read", [("figurine", ["17.♗d4", "2d4d"]), ("", ["17.2d4", "2d4d"]),
+                                          ("letters", ["17.2d4", "2d4d"])])
+def test_a_figurine_seen_less_surely_is_taken_in_a_whole_move_of_a_book_of_figurines(family, read):
+    gray, hocr, layer = _page([("17.2d4", ["1", "7", ".", "♗", "d", "4"]), ("2d4d", ["♗", "d", "4", "d"])])
+    fixed, _ = glyph_ocr.fix_figurines(layer, hocr, gray, Doubting(less={"♗": 0.6}), glyph_ocr.Print(family, "eng"))
+    assert _words_in(fixed) == read
+
+
+@pytest.mark.parametrize("text, whole", [
+    ("♖f1", True), ("12.♖f1!?", True), ("(12...♘gxf3±", True), ("exd8=♕+", True), ("♕:h7", True), ("♘g1-f3", True),
+    ("♖2f1%", False), ("♔e4♔", False), ("♔f", False), ("♔erzevom", False), ("♖f1x", False),
+])
+def test_what_a_whole_move_is(text, whole):
+    assert bool(glyph_ocr.WHOLE_MOVE.match(text)) is whole
+
+
+@pytest.mark.parametrize("text, glyphs, less, read", [
+    ("cxd4F", ["c", "x", "d", "4", "∞"], 0.85, "cxd4∞"),
+    ("cxd40]", ["c", "x", "d", "4", "∞", "]"], 0.85, "cxd4∞]"),
+    ("cxd4F", ["c", "x", "d", "4", "∞"], 0.7, "cxd4F"),  # seen too unsurely
+    ("cxd4!", ["c", "x", "d", "4", "∞"], 0.85, "cxd4!"),  # a mark is no misread sign
+    ("cxd4±", ["c", "x", "d", "4", "∞"], 0.85, "cxd4±"),  # a sign Tesseract did read
+])
+def test_what_follows_a_move_becomes_the_sign_the_network_sees_there(text, glyphs, less, read):
+    gray, hocr, layer = _page([(text, glyphs)])
+    fixed, _ = glyph_ocr.fix_figurines(layer, hocr, gray, Doubting(less={"∞": less}))
+    assert _words_in(fixed) == [read]
+
+
+@pytest.mark.parametrize("reading, tesseract, family, lang, printed", [
+    ("♔d8-c7", "Ф98—с7", "", "rus", "Фd8-c7"),  # no piece of a Russian book is a figurine: the queen is its letter
+    ("♔d8", "98", "", "rus", ""),  # no letter to put there: the word stays
+    ("Cc8-b7", "Сс8—№7", "", "rus", "Сc8-b7"),  # the Latin C is the Cyrillic С
+    ("Kpd3-c3", "Кр43—с3", "", "rus", "Крd3-c3"),
+    ("Kpa7--b7", "Кра7-57", "", "rus", "Крa7-b7"),
+    ("2.sf3", "2.Sf3", "letters", "deu", "2.Sf3"),
+    ("15.sd7!!", "15.5d7!!", "letters", "deu", "15.Sd7!!"),
+    ("♔e5:", "Se5:", "letters", "deu", "Se5:"),
+    ("♗d4", "2d4", "figurine", "eng", "♗d4"),
+    ("cxd4", "cxd4", "letters", "deu", "cxd4"),
+])
+def test_the_piece_is_written_as_the_book_prints_it(reading, tesseract, family, lang, printed):
+    assert glyph_ocr._as_printed(reading, tesseract, glyph_ocr.Print(family, lang)) == printed
+
+
+def test_no_figurine_goes_into_a_book_of_letters():
+    words = [("17.2d4", ["1", "7", ".", "♗", "d", "4"]), ("17.", ["1", "7", "."]), ("xd4", ["♗", "d", "4"])]
+    gray, hocr, layer = _page(words)
+    for book in (glyph_ocr.Print("letters", "deu"), glyph_ocr.Print("", "rus")):
+        fixed, _ = glyph_ocr.fix_figurines(layer, hocr, gray, FakeGlyphs(), book)
+        assert not any(c in glyph_ocr.FIGURINES for c in "".join(_words_in(fixed)))
+
+
+@pytest.mark.parametrize("glyph, text, count, family", [("♗", "2d4", 30, "figurine"), ("d", "dd4", 30, "letters"),
+                                                        ("♗", "2d4", 29, "")])
+def test_what_a_book_prints_its_pieces_with_is_told_from_its_squares(glyph, text, count, family):
+    gray, hocr, _ = _page([(text, [glyph, "d", "4"])] * 3)
+    page = (hocr, gray)
+    pages = [page] * (count // 3) + ([] if count % 3 == 0 else [_page([(text, [glyph, "d", "4"])] * (count % 3))[1::-1]])
+    assert glyph_ocr.family(pages, FakeGlyphs()) == family
+
+
+def test_the_two_dots_of_a_capture_are_not_an_equals_sign():
+    tall = np.full((20, 6), 255, np.uint8)
+    assert glyph_ocr._glyph_read(tall, "", "=", 0.95, 0.0)[0] == ":"
+    assert glyph_ocr._glyph_read(tall.T, "", "=", 0.95, 0.0)[0] == "="
