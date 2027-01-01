@@ -121,6 +121,12 @@ MOVE_WORD = re.compile(r"^(\d+\.(?:\.\.)?)?([^a-z\s])(\S+)?$")
 # two must spell a move whose piece is a figurine right after its number.
 NUMBER_WORD = re.compile(r"^[(\[]?\d+(?:\.+\S?)?$")
 NEAR = 1.5
+# A figurine Tesseract took for two letters ("YH" for ♔, "4%" for ♕), the second still there after the piece is put in …
+SECOND_HALF = re.compile(r"[A-Z%](?=[x:×]?[a-h]|$)")
+# … and one it left in a word of its own, the square in the next, no further on than ``CLOSE`` times the line's height.
+LONE_PIECE = re.compile(r"^[(\[]?(?:\d+\.+)?[" + FIGURINES + "]$")
+CLOSE = 0.5
+NESTED = 0.8  # a word with this share of its width inside the word before it is print read twice
 NUMBERED_PIECE = re.compile(r"^[(\[]?\d+\.+[" + FIGURINES + "]")
 SQUARE = re.compile(r"[a-h][1-8](?!\d)")
 # One whole move and nothing else: its number, the piece or the pawn's file, the square, its signs.
@@ -324,9 +330,10 @@ def _whole(gray: np.ndarray, box) -> tuple[int, int, int, int]:
     return x0, y0, x1, y1
 
 
-def _piece_glyph(gray: np.ndarray, box, text: str) -> tuple[np.ndarray, int] | None:
-    """The picture of the glyph that may be a piece in a move word, and its place in ``text``; None for a word
-    that cannot be a move, or whose glyphs do not stand apart (the number's digits touching, say)."""
+def _piece_glyph(gray: np.ndarray, box, text: str) -> tuple[np.ndarray, int, int] | None:
+    """The picture of the glyph that may be a piece in a move word, its place in ``text``, and how many glyphs the
+    word has; None for a word that cannot be a move, or whose glyphs do not stand apart (the number's digits
+    touching, say)."""
     m = MOVE_WORD.match(text)
     if not m or not m.group(3):
         return None
@@ -340,7 +347,7 @@ def _piece_glyph(gray: np.ndarray, box, text: str) -> tuple[np.ndarray, int] | N
         return None
     a, b = glyphs[at]
     rows = np.flatnonzero((word[:, a:b] < INK).any(axis=1))
-    return word[rows[0]:rows[-1] + 1, a:b], at
+    return word[rows[0]:rows[-1] + 1, a:b], at, len(glyphs)
 
 
 def _shape(picture: np.ndarray, top: int, height: int) -> str:
@@ -787,6 +794,31 @@ def _joined_moves(words: list[Word], texts: dict[int, str], gray: np.ndarray, mo
     return out
 
 
+def _pieces_joined(words: list[Word], texts: dict[int, str]) -> dict[int, str]:
+    """The moves whose figurine is a word of its own ("♔" and "g7"), put together as ``_joined_moves`` does."""
+    out = {}
+    for i, (a, b) in enumerate(zip(words, words[1:])):
+        first, second = texts.get(i, a.text), texts.get(i + 1, b.text)
+        height = max(a.box[3] - a.box[1], b.box[3] - b.box[1])
+        if (LONE_PIECE.match(first) and second and WHOLE_MOVE.match(first + second)
+                and 0 <= b.box[0] - a.box[2] <= CLOSE * height and abs(a.box[3] - b.box[3]) <= height / 2):
+            out[i], out[i + 1] = first + second, ""
+    return out
+
+
+def _read_twice(words: list[Word], texts: dict[int, str]) -> list[int]:
+    """The words that lie inside the one before them, which was read whole from its glyphs and ends with the same
+    ("21...♕d8", whose box holds the next word, "d8")."""
+    out = []
+    for i, (a, b) in enumerate(zip(words, words[1:])):
+        inside = min(a.box[2], b.box[2]) - max(a.box[0], b.box[0])
+        level = a.box[1] < (b.box[1] + b.box[3]) / 2 < a.box[3]
+        text = texts.get(i + 1, b.text)
+        if text and i in texts and level and inside >= NESTED * (b.box[2] - b.box[0]) and texts[i].endswith(text):
+            out.append(i + 1)
+    return out
+
+
 def _cut_anew(gray: np.ndarray, boxes: dict[int, tuple[int, int, int, int]], depth: int | None,
               count: dict[int, int]) -> list[tuple[int, list[tuple[np.ndarray, str, int, int]]]]:
     """The words in ``boxes`` (index of a word -> its box) cut ``depth`` deep that this cut gives other glyphs
@@ -866,6 +898,7 @@ def corrected_words(words: list[Word], gray: np.ndarray, model: GlyphClassifier,
             if n in without:
                 new_text[i] = without[n]
     new_text.update(_signs_after(words, new_text, gray, model))
+    new_text.update(dict.fromkeys(_read_twice(words, new_text), ""))
     return {i: text for i, text in new_text.items() if text != words[i].text}
 
 
@@ -878,6 +911,7 @@ def _read_again(words: list[Word], seen: dict[int, str], gray: np.ndarray, model
     _put_signs(words, new_text, tries, whole)
     if not apart and not book.letters:  # only a move with a figurine is put together
         new_text.update(_joined_moves(words, new_text, gray, model))
+        new_text.update(_pieces_joined(words, new_text))
     return new_text
 
 
@@ -888,12 +922,14 @@ def _figurines_seen(words: list[Word], gray: np.ndarray, model: GlyphClassifier
     found = [(i, glyph) for i, w in enumerate(words) if (glyph := _piece_glyph(gray, w.box, w.text))]
     sure, likely = {}, {}
     if found:
-        probs = model.probabilities([g for _, (g, _) in found])
-        for (i, (_, at)), p in zip(found, probs):
+        probs = model.probabilities([g for _, (g, _, _) in found])
+        for (i, (_, at, count)), p in zip(found, probs):
             best = int(p.argmax())
             char, text = model.classes[best], words[i].text
             if char in FIGURINES and p[best] >= LIKELY and text[at] != char:
-                (sure if p[best] >= SURE else likely)[i] = _corrected(text, at, char)
+                half = count < len(text) and SECOND_HALF.match(text, at + 1)
+                new = text[:at] + char + text[at + 2:] if half else _corrected(text, at, char)
+                (sure if p[best] >= SURE else likely)[i] = new
     return sure, likely
 
 

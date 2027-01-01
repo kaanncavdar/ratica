@@ -172,7 +172,12 @@ Portão do P8, ponto a ponto:
 - Corpo: sem redução nesses livros. Número de blocos: muda (*Minor Piece* 112 → 96, *Build Up* 104 → 118), porque lances
   que passavam por fórmula voltam a ser parágrafo. O portão pedia número igual.
 - Negrito: 92,9% de acordo com os colchetes de Karpov 1; em *Practical Chess Defence* quase não é achado, porque os dois
-  pesos saem quase iguais na impressão. As 10 páginas a olho ainda não foram vistas.
+  pesos saem quase iguais na impressão. As 10 páginas foram
+  vistas a olho em 01/01/2027 e **não passaram**: lances sozinhos na linha saíam finos, porque a perna do "g" e a
+  figurina faziam a linha curta passar por letra maior. Corrigido (o tamanho vem agora do PDF); resta negrito a mais em
+  algumas variantes de *Pawnless* e *Minor Piece*, e *Practical* continua sem solução.
+- Releitura: casas repetidas (`♕d8 d8`) e meia figurina (`♔H g7`, `♕% d5†`) corrigidas. Restam lances trocados mas bem
+  formados (`5.♗c4` lido `5.♗e4`), que só o gabarito conta.
 - Euwe: texto idêntico. Schiller: a releitura não é oferecida, e o livro fica como está.
 - Resto conhecido: onde a releitura também erra, fica o texto antigo (`22 •• ..:.Xc4!`), e sobra algum ruído (`-H—`).
 

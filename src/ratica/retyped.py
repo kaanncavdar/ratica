@@ -327,16 +327,15 @@ WEIGH_LETTERS = 2  # a word with fewer letters, digits and figurines is not weig
 SURE_LETTERS, VERY = 3, 0.1  # … and one with fewer than these is only sure this much further off
 REGULAR = 20  # percentile of the book's words, from the thinnest, that is surely printed in its regular type
 THIN, BOLD, THICK = 1.15, 1.2, 1.25  # times as thick: surely not bold below the first, surely bold above the last
-LARGER = 1.2  # a line this many times as tall as the others is in larger type, whose strokes are thicker in proportion
+LARGER = 1.3  # type this many times the size of the book's is a title's, whose strokes are thicker in proportion
 
 
 def _weigh(page, content: dict) -> None:
     """Each span's text, in "pieces" (a word or what parts two, and how thick it is drawn, None when that is not known)
-    in place of its characters, and how tall each line is drawn."""
+    in place of its characters."""
     pix = page.get_pixmap(dpi=WEIGH_DPI, colorspace=pymupdf.csGRAY)
     gray = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.stride)[:, :pix.width]
     for line in _lines(content):
-        line["tall"] = _tall(_cut(gray, line["bbox"]))
         for span in line["spans"]:
             chars, span["pieces"], at = span.pop("chars"), [], 0
             for start, end in [*_words([(c, 0) for c in chars]), (len(chars), len(chars))]:
@@ -358,9 +357,13 @@ def _cut(gray: np.ndarray, box) -> np.ndarray:
     return part < (int(part.min()) + int(part.max())) / 2  # a page may be printed in gray
 
 
-def _tall(ink: np.ndarray) -> int:
-    rows = np.flatnonzero(ink.sum(axis=1) > 0.05 * ink.shape[1]) if ink.size else ()
-    return int(rows[-1] + 1 - rows[0]) if len(rows) else 0
+def _type_size(line: dict) -> float:
+    """The size most of the line is set in, as the PDF says it: how tall the line is drawn would not do, for a "g" or a
+    figurine makes a short line taller than the others ("20...♗g6")."""
+    sizes = Counter()
+    for span in line["spans"]:
+        sizes[span["size"]] += sum(len(text.strip()) for text, _ in span["pieces"])
+    return sizes.most_common(1)[0][0] if sizes else 0
 
 
 def _thickness(ink: np.ndarray, word: str) -> float | None:
@@ -385,11 +388,11 @@ def _thickness(ink: np.ndarray, word: str) -> float | None:
 def _mark_bold(contents) -> None:
     """The spans' text again, a span for each run of words of one weight, those in bold with its flag."""
     lines = [line for content in contents for line in _lines(content)]
-    weighed = [(t, line["tall"]) for line in lines for s in line["spans"] for _, t in s["pieces"] if t]
+    weighed = [(t, _type_size(line)) for line in lines for s in line["spans"] for _, t in s["pieces"] if t]
     thin = np.percentile([t for t, _ in weighed], REGULAR) if weighed else 1
-    tall = np.median([h for _, h in weighed]) if weighed else 1
+    usual = np.median([size for _, size in weighed]) if weighed else 1
     for line in lines:
-        size = line.pop("tall") / tall
+        size = _type_size(line) / usual
         scale = thin * (size if size > LARGER else 1)
         pieces = [(text, n, t and t / scale) for n, s in enumerate(line["spans"]) for text, t in s.pop("pieces") if text]
         spans: list[tuple[int, bool, dict]] = []

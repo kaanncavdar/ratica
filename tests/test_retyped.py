@@ -110,6 +110,21 @@ def test_words_printed_in_bold_are_marked_so(tmp_path, cut):
         assert bold == [{False}, {True}, {False}]
 
 
+def test_a_short_line_of_tall_letters_is_not_in_larger_type(tmp_path, cut):
+    """"20...g6" is drawn taller than a line of prose, its "g" weighing more in it; a title is thicker for its size."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=500, height=300)
+    for n, line in enumerate([*LINES, *LINES]):
+        page.insert_text((40, 60 + 15 * n), line, fontsize=10)
+    page.insert_text((40, 180), "20...g6", fontsize=10, fontname="hebo")
+    page.insert_text((40, 230), "Regular title", fontsize=20)
+    page.insert_text((40, 270), "Bold title", fontsize=20, fontname="hebo")
+    content = retyped.put_right(doc, {0: _read(page)})[0]
+    bold = {"".join(s["text"] for s in line["spans"]).strip(): {bool(s["flags"] & pymupdf.TEXT_FONT_BOLD)
+                                                              for s in line["spans"]} for line in retyped._lines(content)}
+    assert bold["20...g6"] == {True} and bold["Regular title"] == {False} and bold["Bold title"] == {True}
+
+
 def test_a_damaged_record_of_the_words_read_is_no_record():
     doc = [None]
     assert retyped.read_again(doc, {retyped.READ: {"0": [[1, 2, 3, 4, "e4"]], "7": [[1, 2, 3, 4, "e5"]]}}) == {
