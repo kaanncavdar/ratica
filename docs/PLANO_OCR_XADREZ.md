@@ -10,7 +10,7 @@ Versão 6, 2026-12-31, depois de cinco rodadas de crítica. Base: `93fd6ef` (`fo
 - **ruru-chess**: duas ideias a testar, a votação por forma no livro inteiro e a votação pela legalidade. O classificador de figurinas dele não superou o atual nos mesmos recortes.
 - **Símbolos de avaliação** (± ∓ ⩲ ∞ …): na página nítida o Ratica acerta 95,9%; na degradada, só 61,3%. Quem os lê bem é a própria rede do ChessVisionOFF; uma regra que confia mais nela depois do lance chegou a 79,9% sem sinal errado novo (P3). O PP-OCRv6 não serve para isso.
 - **O P7 conserta 3 desses 10 livros; os outros 7, com três quartos dos lances, são ClearScan e dependem do P8.**
-- **Uma decisão do dono trava a publicação**: os pesos da rede de glifos não são distribuídos em lugar nenhum e a origem do treino não está registrada (P6). Sem ela, o plano só serve na máquina do dono.
+- **Os pesos da rede de glifos ficam para uso pessoal** (decisão do dono em 01/01/2027, P6): não são distribuídos, e a origem do treino não está registrada. Quem não tem o arquivo lê os scans só com o Tesseract, sem figurinas.
 - **Dois defeitos a corrigir já**: em livro russo, o Ratica troca `Ф98—с7` por `♔98—с7` e `ферзевом` por `♔ерзевом`; e uma releitura do livro descarta correções feitas à mão.
 
 ## 2. O que foi medido
@@ -230,7 +230,7 @@ Um PR por linha. "Precisa de" é a dependência real; o que não depende pode an
 | P3 | **Sinais de avaliação depois do lance** | P1a |
 | P4 | Correção e tradução salvas sobrevivem a uma releitura | – |
 | P5 | Leitura que se pode parar e retomar | – |
-| P6 | Rede de glifos ao alcance do usuário | decisão do dono |
+| P6 | Rede de glifos ao alcance do usuário | decidido: uso pessoal |
 | P7 | **Reler scans de figurina com camada ruim** | P1b, P2, P4, P5 |
 | **Etapa 2: ClearScan** | | |
 | P8 | **Corrigir livros ClearScan** | P7 |
@@ -312,6 +312,9 @@ Passos que mudam a leitura sobem `textocr.VERSION`; juntar numa versão publicad
 - **Portão**: interromper na página 50 e reabrir lê só as que faltam; cada página sai com o mesmo texto e as mesmas caixas da leitura contínua.
 
 ### P6. Rede de glifos ao alcance do usuário
+**Decidido pelo dono em 01/01/2027: opção 3, uso pessoal.** Os pesos não são publicados nem treinados de novo; o README diz
+que o arquivo não é distribuído, e a janela mostra "Como instalar" a quem não o tem. O resto deste passo não é feito.
+
 - **Contexto**: P2, P7, P8 e P12 dependem de `char_classifier.pt` e `char_meta.json`. O README manda copiá-los do ChessVisionOFF, mas o `.gitignore` de lá os exclui e não há release: hoje só o dono os tem.
 - **Decisão do dono, antes de tudo**: `char_meta.json` registra 607.713 amostras de treino de procedência "desconhecida", sem dizer de que livros vieram. Opções:
   1. publicar os pesos, com a origem descrita e a licença escolhida;
@@ -458,7 +461,7 @@ em 0,1% (11 → 15).
 
 | Origem | Licença | Uso aqui |
 |---|---|---|
-| Pesos da rede de glifos | Nenhuma; treino de origem não registrada | Decisão do dono no P6 |
+| Pesos da rede de glifos | Nenhuma; treino de origem não registrada | Uso pessoal, sem distribuir (P6) |
 | PP-OCRv6 small (PaddlePaddle) | Apache-2.0 | Baixado pelo usuário; aviso nos créditos |
 | `onnxruntime` | MIT | No instalador; aviso nos créditos |
 | ruru-chess | GPL-3.0-or-later e AGPL-3.0 | Só ideias; se copiar código, manter os avisos |
