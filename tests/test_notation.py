@@ -51,6 +51,9 @@ def kept(text):
     ("9...Ba6!N was new, and so was c4! N here; 12.Nf3!?N and 14...Qb6 N", ["9...Ba6!N", "c4! N", "12.Nf3!?N",
                                                                          "14...Qb6 N"]),
     ("0-0N is new", ["0-0N"]),
+    # the long dash of old books, and the words of one letter it may stand between
+    ("After 9.0—0 O—O—O 10.d4 he plays 0—0—0! at once", ["9.0—0 O—O—O 10.d4", "0—0—0!"]),
+    ("então—o rei, não—o peão", []),
     # the long descriptive form of old English books: "to", "takes", a dash with spaces, dotted men, "sq"
     ("53 K to Kt 6 and R to Q sq, ch wins", ["53 K to Kt 6", "R to Q sq, ch"]),
     ("Kt — Q 4 or Kt—B 5, then Q—Q 3", ["Kt — Q 4", "Kt—B 5", "Q—Q 3"]),
@@ -132,6 +135,7 @@ def test_leading_notation(text, rest):
     ("P-K4 N-KB3", "letters", "P-K4 N-KB3"),  # descriptive notation stays
     ("as brancas jogam Nf3 e o cavalo em f3. 1-0", "letters", "as brancas jogam Cf3 e o cavalo em f3. 1-0"),
     ("2.Nf3 Nc6", "original", "2.Nf3 Nc6"),
+    ("12.0—0—0 Nf3", "letters", "12.0—0—0 Cf3"),
     ("12.0-0 Nf3", "letters", "12.0-0 Cf3"),  # castling written with zeros has no piece
     ("0-0N 12...0-0 Nf3 9...Nf6!N", "letters", "0-0N 12...0-0 Cf3 9...Cf6!N"),  # the novelty after castling stays
 ])
@@ -233,3 +237,23 @@ def test_a_russian_reader_gets_russian_letters():
 def test_two_moves_joined_by_a_word_of_one_letter_are_translated(text, only):
     from ratica.notation import is_notation_only
     assert is_notation_only(text) is only
+
+
+@pytest.mark.parametrize("text, expected", [
+    # the numbered labels of a repertoire book: 331 of 2382 came back without them
+    ("B2.2) 16...dxe4 17.♘c5 is rather complicated.", ["B2.2) 16...dxe4 17.♘c5"]),
+    ("A1.2.1) In case of 18.Nc2 all is well.", ["A1.2.1)", "18.Nc2"]),
+    ("4.1) 4.♘f3 e5 and not that.", ["4.1) 4.♘f3 e5"]),
+    ("It scored 2.5) at most.", []),
+])
+def test_the_dotted_label_of_a_variation_is_kept(text, expected):
+    assert kept(text) == expected
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("While 13.♘e1!?⩲ is no weaker, 6.♗b5+!+– wins.", ["13.♘e1!?⩲", "6.♗b5+!+–"]),
+    ("Here 15.0-0-0?! b5!↑ is strong.", ["15.0-0-0?! b5!↑"]),
+    ("Was it 13.Ne1!? Yes.", ["13.Ne1!?"]),
+])
+def test_the_evaluation_after_a_mark_is_kept(text, expected):
+    assert kept(text) == expected

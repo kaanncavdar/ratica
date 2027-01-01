@@ -121,3 +121,20 @@ def test_the_article_follows_a_noun_changed_to_the_other_gender(text, right):
 ])
 def test_what_is_right_already_stays_and_the_a_file_is_a_file(text, right):
     assert postedit(text, "pt") == right
+
+
+@pytest.mark.parametrize("text, right", [
+    # "the d1- and f1-squares": the model copies the hanging hyphen, which Portuguese does not have
+    ("as torres nas casas d1- e f1-, e", "as torres nas casas d1 e f1, e"),
+    ("os peões b7- e g6- , bem como", "os peões b7 e g6, bem como"),
+    ("os peões b2- e a7- se anulam", "os peões b2 e a7 se anulam"),
+    ("as colunas c- e d- estão abertas", "as colunas c e d estão abertas"),
+    ("joga e2-e4 e e7- e5", "joga e2-e4 e e7- e5"),
+    ("a ideia ...♔h8-...♖g8 e ...a6-...b5", "a ideia ...♔h8-...♖g8 e ...a6-...b5"),
+    ("libera d3 ou b3-♗b2.", "libera d3 ou b3-♗b2."),
+    ("esteja em f3- o que é usual", "esteja em f3- o que é usual"),
+    ("nas casas c4, d5 e e6 , talvez", "nas casas c4, d5 e e6 , talvez"),
+    ("após 17...e5 - o melhor", "após 17...e5 - o melhor"),
+])
+def test_the_hanging_hyphen_of_a_square_goes(text, right):
+    assert postedit(text, "pt") == right

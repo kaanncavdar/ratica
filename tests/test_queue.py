@@ -352,6 +352,10 @@ def test_the_mark_that_opens_a_note_is_not_sent_and_comes_back(tmp_path, mark):
 @pytest.mark.parametrize("mark, text", [
     ("458. ", "Juega el blanco."),
     ("5. ", "Los peones doblados son dos o más peones de un mismo bando en una columna determinada del tablero."),
+    ("25/ ", "The knight is the best blockader of pawns."),
+    ("59/ ", "“Even the laziest king flees wildly in the face of a double check.”"),
+    ("20.— ", "The knight is under attack."),
+    ("10.", "Your move."),
 ])
 def test_the_number_of_an_exercise_or_of_a_long_rule_is_not_sent_and_comes_back(tmp_path, mark, text):
     """"458. Juega el blanco." came back "As brancas jogam.": 44 of 601 such numbers were lost."""
@@ -362,12 +366,46 @@ def test_the_number_of_an_exercise_or_of_a_long_rule_is_not_sent_and_comes_back(
     assert store.translations()["b0"] == mark + text.upper()
 
 
-@pytest.mark.parametrize("src", ["3. November 1972 in Reykjavik, where the match of the century between Fischer and Spassky had ended.", "8. mit dem Bauern auf der Linie.", "1972. Spassky lost."])
+@pytest.mark.parametrize("src", ["3. November 1972 in Reykjavik, where the match of the century between Fischer and Spassky had ended.", "8. mit dem Bauern auf der Linie.", "1972. Spassky lost.",
+                                 "1/2 point for each side.", "12/ 5 was the date."])
 def test_the_number_of_a_date_or_of_a_sentence_going_on_is_sent_with_it(tmp_path, src):
     seen = []
     store = JobStore(tmp_path / "job.sqlite")
     translate_book(make_book(src), store, lambda text: seen.append(text) or text.upper())
     assert seen == [src]
+
+
+@pytest.mark.parametrize("src, reply, expected", [
+    ("Black waits (21...Rfc8 is hopeless as well.) and loses.", "As pretas esperam 21...Rfc8 também não dá.) e perdem.",
+     "As pretas esperam (21...Rfc8 também não dá.) e perdem."),
+    # The same move twice: the bracket goes to the one that had it.
+    ("After 9.Nd2 White is fine (9.Nd2 was new).", "Depois de 9.Nd2 as brancas estão bem 9.Nd2 era novo).",
+     "Depois de 9.Nd2 as brancas estão bem (9.Nd2 era novo)."),
+    # Both brackets lost: the variation ends where the next move, or the text, does.
+    ("Better is 30.Kf1! (30.Be3 is hopeless.) 30...Kg7!", "Melhor é 30.Kf1! 30.Be3 é sem esperança. 30...Kg7!",
+     "Melhor é 30.Kf1! (30.Be3 é sem esperança.) 30...Kg7!"),
+    ("After 12.a4 Black waits (12...b4 is worse.)", "Depois de 12.a4 as pretas esperam 12...b4 é pior.",
+     "Depois de 12.a4 as pretas esperam (12...b4 é pior.)"),
+    # The ")" of a label further on does not close the variation.
+    ("Better is 30.Kf1! (30.Be3 loses.) 30...Kg7! b) 30.Kd1 draws.", "Melhor é 30.Kf1! 30.Be3 perde. 30...Kg7! b) 30.Kd1 empata.",
+     "Melhor é 30.Kf1! (30.Be3 perde.) 30...Kg7! b) 30.Kd1 empata."),
+    # It goes on in the next paragraph, which closes it.
+    ("(9.Nd2 was an idea of the late", "9.Nd2 foi uma ideia do falecido", "(9.Nd2 foi uma ideia do falecido"),
+    # Square brackets, as most opening books set them.
+    ("Or 14.Qf3 Bg7 [14...Be7 see 13...Be7] 15.a3 is fine.", "Ou 14.Qf3 Bg7 14...Be7 veja 13...Be7 15.a3 é bom.",
+     "Ou 14.Qf3 Bg7 [14...Be7 veja 13...Be7] 15.a3 é bom."),
+    # Where it ended cannot be told.
+    ("White waits (25...Nxd5 is a blunder) and then plays on.", "As brancas esperam 25...Nxd5 é um erro e seguem.",
+     "As brancas esperam 25...Nxd5 é um erro e seguem."),
+    # Nothing was lost: the model wrote the aside without brackets, or put them elsewhere.
+    ("Black waits (21...Rfc8 is hopeless).", "As pretas esperam (pois 21...Rfc8 não dá).",
+     "As pretas esperam (pois 21...Rfc8 não dá)."),
+])
+def test_the_brackets_of_a_variation_come_back(tmp_path, src, reply, expected):
+    """In 128 books, 1173 paragraphs kept the ")" of a variation and lost its "(", and 807 lost both."""
+    store = JobStore(tmp_path / "job.sqlite")
+    translate_book(make_book(src), store, lambda _: reply)
+    assert store.translations()["b0"] == expected
 
 
 @pytest.mark.parametrize("src, expected", [
@@ -507,6 +545,9 @@ def _model(seen, answer=lambda t: f"<{t}>", source="en", target="pt"):
     ("Black to play and win. Find the key move", "As pretas jogam e ganham. <Find the key move>", ["Find the key move"]),
     ("Game #12 Kasparov wins", "Partida nº 12 <Kasparov wins>", ["Kasparov wins"]),
     ("(diagram)", "(diagrama)", []),
+    ("Diagram 234", "Diagrama 234", []),
+    ("Diagram 12.3: White to move", "Diagrama 12.3: As brancas jogam", []),
+    ("Diagram 7 shows the plan", "<Diagram 7 shows the plan>", ["Diagram 7 shows the plan"]),
     ("White to move would be in zugzwang", "<White to move would be in zugzwang>",
      ["White to move would be in zugzwang"]),
 ])
@@ -643,3 +684,17 @@ def test_a_fixed_correction_never_touches_a_kept_name(tmp_path):
     store.load(book, keep_terms=["Prag"])
     translate_book(book, store, translate, keep_terms=["Prag"])
     assert list(store.translations().values()) == ["Prag ganha a partida."]
+
+
+@pytest.mark.parametrize("src, reply, expected", [
+    ("Black cannot take the pawn on g5.", "As pretas não podem tomar o peão <keep>g5</keep>",
+     "As pretas não podem tomar o peão g5."),
+    ("It transposes to 27.Kg2⩲.", "Transpõe para <keep>27.Kg2⩲</keep>", "Transpõe para 27.Kg2⩲."),
+    ("Strong is Nf3, then e4!", "Forte é <keep>e4!</keep> depois de <keep>Nf3</keep>", "Forte é e4! depois de Nf3"),
+    ("Black cannot take on g5", "As pretas não podem tomar em <keep>g5</keep>", "As pretas não podem tomar em g5"),
+])
+def test_the_full_stop_after_a_kept_move_comes_back(tmp_path, src, reply, expected):
+    """645 paragraphs of 104 books lost it: the text ended in the tag of the move, not in a letter."""
+    store = JobStore(tmp_path / "job.sqlite")
+    translate_book(make_book(src), store, lambda _: reply)
+    assert store.translations()["b0"] == expected

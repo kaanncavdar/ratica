@@ -36,6 +36,12 @@ A word read anew keeps the "!" and "?" that Tesseract read after its move and th
 the square, read with it).
 A word the network is unsure of keeps what Tesseract read; so does a letter that is a letter (``Nf3`` in a book
 printed with letters is read as that letter). The new words go into Tesseract's text-only PDF page.
+
+How much is believed depends on what the book is printed with (``Print``), told from a few of its pages (``family``):
+in a book of figurines one seen less surely (``LIKELY``) is taken too, when the word then is a whole move; in a book of
+letters, or in Cyrillic, none is: the piece stays the letter Tesseract read, in the book's own alphabet.
+Last, what follows a move's last square and is neither a mark nor a check becomes the evaluation sign the network sees
+there (``_signs_after``): a sign read at 0.85 was left as the letter or digit Tesseract made of it.
 """
 import hashlib
 import json
@@ -52,7 +58,9 @@ MODEL_FILE = "char_classifier.pt"
 META_FILE = "char_meta.json"
 SIDE = 32  # the network reads glyphs drawn 32 x 32
 INK = 128  # darker than this (of 255) is ink
-SURE = 0.98  # the network must see the figurine at least this surely
+SURE = 0.98  # the network must see the figurine at least this surely …
+LIKELY = 0.5  # … or this surely in a book of figurines, when the word with it is a whole move
+SIGN_SURE = 0.8  # and an evaluation sign after a move this surely
 FIGURINES = "♔♕♖♗♘"
 WORD_SURE = 0.9  # every glyph of a word read again must be at least this sure
 # A word without a digit is read again too when it may be a move all the same, up to this many characters: one
@@ -60,6 +68,13 @@ WORD_SURE = 0.9  # every glyph of a word read again must be at least this sure
 # ("l" or "I" for 1, "S" for 5, "é" for 6) where a move's square ends ("Rxfl", "bS.", "dé", "Bal" for ♖a1).
 SHORT = 8
 DOUBTED = 80
+# What a book prints its pieces with: told from the share of its words with a square whose piece is surely a figurine,
+# on ``ENOUGH`` such words at least. Books of figurines measured 0.5 and more, books of letters 0.
+FIGURINE, LETTERS = "figurine", "letters"
+MANY, FEW, ENOUGH = 0.3, 0.02, 30
+CYRILLIC_LANGS = ("rus", "ukr", "bul")
+# The Latin letters the network writes for Cyrillic pieces drawn the same ("Cc8" for the bishop "Сc8").
+CYRILLIC = {"K": "К", "C": "С", "T": "Т", "O": "О"}
 BATCH = 256  # glyphs the network reads at a time
 # Words whose "l" a font draws like its "1", so that they spell a move ("el" -> "e1", "Tal" -> "Ta1").
 SPELL_MOVES = frozenset("el El al Al del Del dal Dal bel Bel gel Hal Cal Tal".split())
@@ -97,7 +112,7 @@ ZUGZWANG = "⨀"  # a ring with a dot in its middle, which the network takes for
 STACKS = {("=", "∞"): "⯹", ("∞", "="): "=∞"}
 CLOSING = ".,;:)]"  # punctuation that may close a move
 # The end of a move: its last square, or castling.
-MOVE_END = re.compile(r"[a-h][1-8]|[O0o]-[O0o](?:-[O0o])?")
+MOVE_END = re.compile(r"[a-h][1-8]|[O0o][-–—−][O0o](?:[-–—−][O0o])?")
 
 # A word that can be a move: its number ("12." or "12..."), then the glyph that may be a piece, then the rest.
 MOVE_WORD = re.compile(r"^(\d+\.(?:\.\.)?)?([^a-z\s])(\S+)?$")
@@ -107,6 +122,21 @@ MOVE_WORD = re.compile(r"^(\d+\.(?:\.\.)?)?([^a-z\s])(\S+)?$")
 NUMBER_WORD = re.compile(r"^[(\[]?\d+(?:\.+\S?)?$")
 NEAR = 1.5
 NUMBERED_PIECE = re.compile(r"^[(\[]?\d+\.+[" + FIGURINES + "]")
+SQUARE = re.compile(r"[a-h][1-8](?!\d)")
+# One whole move and nothing else: its number, the piece or the pawn's file, the square, its signs.
+WHOLE_MOVE = re.compile(r"[(\[]*(?:\d+[.…]*)?(?:[KQRBN" + FIGURINES + r"](?:[a-h][1-8][-–—]|[a-h]?[1-8]?)[x:×]?[a-h][1-8]"
+                        r"|(?:[a-h][x:×])?[a-h][1-8](?:=?[KQRBN" + FIGURINES + r"])?)[" + re.escape(AFTER_MOVE + CLOSING)
+                        + r"/]*$")
+# What may come after a move's last square: marks, then something Tesseract may have made of a sign, then what closes.
+SIGN_TAIL = re.compile(r"([!?]*)([^!?" + re.escape(CLOSING) + r"]{1,3})([" + re.escape(CLOSING) + r"]*)$")
+TAIL_SIGNS = "±∓⩲⩱∞□△→↑⇄⯹"  # … the signs looked for there: not a ring, which a letter may look like
+A_CHECK = re.compile(r"[+†‡#](?![=\-–—_/])")  # a check or a mate, which stays; "+=" is a sign misread whole
+LONE_PLUS = re.compile(r"([!?]*)\+([" + re.escape(CLOSING) + r"]*)$")  # a check, or what Tesseract makes of a sign…
+PLUS_SIGNS = "±∓⩲⩱"  # … with a plus in it: in 12 books each one seen was printed, and none of their 207 checks was lost
+NO_SIGN = ("#", "+-", "-+", "—+", "+—", "–+", "+–")  # … unless it is a sign Tesseract does read
+PIECE_PLACE = re.compile(r"[(\[]*(?:\d+[.…]+)?")  # what comes before the piece of a move
+LATIN_PIECE = re.compile(r"[A-Z](?=\S)")
+CYRILLIC_PIECE = re.compile(r"Кр|[ФЛСКТЦДО]")
 WORD = re.compile(r"<span class='ocrx_word'[^>]*?title='bbox (\d+) (\d+) (\d+) (\d+)(?:; x_wconf (\d+))?[;']",
                   re.S)
 WORD_TEXT = re.compile(r"<span class='ocrx_word'[^>]*>(.*?)</span>", re.S)
@@ -125,6 +155,22 @@ def _bilinear(image: np.ndarray, height: int, width: int) -> np.ndarray:
     top = image[y0][:, x0] * (1 - fx) + image[y0][:, x1] * fx
     bottom = image[y1][:, x0] * (1 - fx) + image[y1][:, x1] * fx
     return top * (1 - fy[:, None]) + bottom * fy[:, None]
+
+
+class Print(NamedTuple):
+    """What a book prints its moves with: ``FIGURINE``, ``LETTERS`` or "" (not known), and Tesseract's name for its
+    language."""
+    family: str = ""
+    lang: str = ""
+
+    @property
+    def letters(self) -> bool:
+        """No piece of this book is a figurine."""
+        return self.family == LETTERS or self.cyrillic
+
+    @property
+    def cyrillic(self) -> bool:
+        return self.lang in CYRILLIC_LANGS
 
 
 class GlyphClassifier:
@@ -505,8 +551,8 @@ def _corrected(text: str, at: int, figurine: str) -> str:
 
 
 def _end_key(move_end: str) -> str:
-    """A move's end as both readings may spell it: "C5" is "c5", "0-0" is "O-O"."""
-    return move_end.lower().replace("0", "o")
+    """A move's end as both readings may spell it: "C5" is "c5", "0-0" is "O-O", and so is "0—0"."""
+    return re.sub("[–—−]", "-", move_end.lower().replace("0", "o"))
 
 
 def _marks_kept(reading: str, text: str) -> str:
@@ -658,6 +704,8 @@ def _glyph_read(picture: np.ndarray, shape: str, char: str, sure: float, zero: f
     char, q = SAME.get(char, char), float(sure)
     if shape and char not in COMMAS:
         char, q = shape, 1.0
+    elif char == "=" and len(picture) > picture.shape[1]:  # the two dots of a capture, stretched: "Se5:"
+        char = ":"
     elif char in ROUND and _ringed(picture):
         char, q = ZUGZWANG, 1.0
     return char, q, float(zero)
@@ -761,37 +809,96 @@ def _one_move(read: list[tuple[str, float]], text: str) -> str | None:
     return None
 
 
-def fix_figurines(layer: bytes, hocr: str, gray: np.ndarray, model: GlyphClassifier) -> tuple[bytes, int]:
+def family(pages: list[tuple[str, np.ndarray]], model: GlyphClassifier) -> str:
+    """What the book prints its pieces with (``FIGURINE``, ``LETTERS``, or "" when that cannot be told), from a few
+    pages: each one's hOCR and its picture."""
+    seen = squares = 0
+    for hocr, gray in pages:
+        words = _hocr_words(hocr)
+        seen += len(_figurines_seen(words, gray, model)[0])
+        squares += sum(bool(SQUARE.search(w.text)) for w in words)
+    if squares < ENOUGH:
+        return ""
+    return FIGURINE if seen >= MANY * squares else LETTERS if seen <= FEW * squares else ""
+
+
+def fix_figurines(layer: bytes, hocr: str, gray: np.ndarray, model: GlyphClassifier, book: Print = Print()
+                  ) -> tuple[bytes, int]:
     """Tesseract's text-only page (``layer``) with the figurines and evaluation signs its words should have had:
     the words come from its hOCR (``hocr``, their boxes in pixels of ``gray``, the page it read) and its PDF in
-    the same order. Returns the page and how many words changed."""
+    the same order. ``book`` is what the book is printed with. Returns the page and how many words changed."""
     words = _hocr_words(hocr)
-    new_text = _figurines_seen(words, gray, model)  # index of the hOCR word -> its corrected text
-    tries, whole = _read_anew(words, new_text, gray, model)
-    _put_signs(words, new_text, tries, whole)
-    new_text.update(_joined_moves(words, new_text, gray, model))
+    new_text = corrected_words(words, gray, model, book)
     if not new_text:
         return layer, 0
     return _patched(layer, words, new_text)
 
 
-def _figurines_seen(words: list[Word], gray: np.ndarray, model: GlyphClassifier) -> dict[int, str]:
-    """The move words whose piece the network surely sees as a figurine Tesseract did not write: index of the
-    word -> its corrected text."""
+def words_as_read(hocr: str, gray: np.ndarray, model: GlyphClassifier, book: Print = Print()
+                  ) -> tuple[list[tuple[tuple[int, int, int, int], str]], int]:
+    """The words of the page as ``fix_figurines`` writes them, each with its box in pixels of ``gray`` (two that are one
+    move in one box), and how many changed."""
+    words, out = _hocr_words(hocr), []
+    new_text = corrected_words(words, gray, model, book)
+    for i, word in enumerate(words):
+        text = new_text.get(i, word.text)
+        if text:
+            out.append((word.box, text))
+        elif out and i in new_text:  # the rest of the move before it
+            (x0, y0, x1, y1), move = out[-1]
+            out[-1] = (min(x0, word.box[0]), min(y0, word.box[1]), max(x1, word.box[2]), max(y1, word.box[3])), move
+    return out, len(new_text)
+
+
+def corrected_words(words: list[Word], gray: np.ndarray, model: GlyphClassifier, book: Print = Print()
+                    ) -> dict[int, str]:
+    """Index of each word that was misread -> its corrected text."""
+    sure, likely = ({}, {}) if book.letters else _figurines_seen(words, gray, model)
+    if book.family != FIGURINE:
+        likely = {}
+    new_text = _read_again(words, {**sure, **likely}, gray, model, book)
+    # A figurine seen less surely is taken in a whole move only; the other words are read as without it.
+    broken = [i for i in likely if new_text.get(i) != "" and not WHOLE_MOVE.match(new_text.get(i, words[i].text))]
+    if broken:
+        without = _read_again([words[i] for i in broken], {}, gray, model, book, apart=True)
+        for n, i in enumerate(broken):
+            new_text.pop(i, None)
+            if n in without:
+                new_text[i] = without[n]
+    new_text.update(_signs_after(words, new_text, gray, model))
+    return {i: text for i, text in new_text.items() if text != words[i].text}
+
+
+def _read_again(words: list[Word], seen: dict[int, str], gray: np.ndarray, model: GlyphClassifier, book: Print,
+                apart: bool = False) -> dict[int, str]:
+    """``seen`` (the words whose figurine was put in) and every other word its glyphs change; ``apart``: the words are
+    not neighbours, so that none is half of a move with the next."""
+    new_text = dict(seen)
+    tries, whole = _read_anew(words, new_text, gray, model, book)
+    _put_signs(words, new_text, tries, whole)
+    if not apart and not book.letters:  # only a move with a figurine is put together
+        new_text.update(_joined_moves(words, new_text, gray, model))
+    return new_text
+
+
+def _figurines_seen(words: list[Word], gray: np.ndarray, model: GlyphClassifier
+                    ) -> tuple[dict[int, str], dict[int, str]]:
+    """The move words whose piece the network sees as a figurine Tesseract did not write, surely (``SURE``) and less
+    surely (``LIKELY``): index of the word -> its corrected text."""
     found = [(i, glyph) for i, w in enumerate(words) if (glyph := _piece_glyph(gray, w.box, w.text))]
-    new_text = {}
+    sure, likely = {}, {}
     if found:
         probs = model.probabilities([g for _, (g, _) in found])
         for (i, (_, at)), p in zip(found, probs):
             best = int(p.argmax())
             char, text = model.classes[best], words[i].text
-            if char in FIGURINES and p[best] >= SURE and text[at] != char:
-                new_text[i] = _corrected(text, at, char)
-    return new_text
+            if char in FIGURINES and p[best] >= LIKELY and text[at] != char:
+                (sure if p[best] >= SURE else likely)[i] = _corrected(text, at, char)
+    return sure, likely
 
 
-def _read_anew(words: list[Word], new_text: dict[int, str], gray: np.ndarray, model: GlyphClassifier
-               ) -> tuple[dict[int, list], set[int]]:
+def _read_anew(words: list[Word], new_text: dict[int, str], gray: np.ndarray, model: GlyphClassifier,
+               book: Print = Print()) -> tuple[dict[int, list], set[int]]:
     """The words worth reading again, read glyph by glyph: those whose glyphs spell notation surely go into
     ``new_text``. Returns each word's readings, and which words were spelled anew."""
     pending = {i: w.box for i, w in enumerate(words) if _worth_reading(new_text.get(i, w.text), w.sure)}
@@ -802,23 +909,51 @@ def _read_anew(words: list[Word], new_text: dict[int, str], gray: np.ndarray, mo
             tries.setdefault(i, []).append(read)
             if min(p for _, p in read) >= WORD_SURE:
                 del pending[i]
-                reading = _spelled_anew(read, new_text.get(i, words[i].text), words[i].sure)
+                reading = _spelled_anew(read, new_text.get(i, words[i].text), words[i].sure, book)
                 if reading is not None:
                     new_text[i] = reading
                     whole.add(i)
     return tries, whole
 
 
-def _spelled_anew(read: list[tuple[str, float]], current: str, sure: int = 0) -> str | None:
+def _spelled_anew(read: list[tuple[str, float]], current: str, sure: int = 0, book: Print = Print()
+                  ) -> str | None:
     """The notation the glyphs read spell, if it is not the word's ``current`` text, which Tesseract was ``sure`` of
     (0 to 100). A word it is sure of stays a word (``SPELL_MOVES``), and the number of a move a number, with its dot."""
     if sure >= DOUBTED and current.strip(CLOSING + "!?") in SPELL_MOVES:
         return None
     reading = _marks_kept(_notation_reading([c for c, _ in read], current), current)
+    reading = _as_printed(reading, current, book)
     numbered = MOVE_NUMBER.match(current)
     if numbered and numbered.group(1):
         reading = _with_number(reading)
     return reading if reading != current and notation.is_notation_only(reading) else None
+
+
+def _as_printed(reading: str, current: str, book: Print) -> str:
+    """``reading`` with its piece as the book prints it. The network, seeing each glyph stretched to its square, takes
+    the knight of a German book for a small "s" ("Sf3" -> "sf3") and a Cyrillic piece for its Latin twin ("Сc8"), and
+    in a book of letters it may see a figurine where there is none ("Ф98—с7" -> "♔d8-c7"): then the piece is the letter
+    Tesseract read (``current``), and the word stays as it was ("") when that is no piece."""
+    at, was = PIECE_PLACE.match(reading).end(), current[PIECE_PLACE.match(current).end():]
+    piece, rest = reading[at:at + 1], reading[at + 1:]
+    if piece == "s" and (was[:1] == "S" or book.family == LETTERS and book.lang == "deu"):
+        piece = "S"
+    if book.letters:
+        if any(c in FIGURINES for c in rest):
+            return ""
+        if book.cyrillic and piece == "K" and rest[:1] == "p":  # the king, "Кр"
+            piece, rest = "Кр", rest[1:]
+        own = CYRILLIC_PIECE if book.cyrillic else LATIN_PIECE
+        if piece in tuple(FIGURINES):
+            read = own.match(was)
+            if not read:
+                return ""
+            piece = read.group()
+        elif book.cyrillic:
+            piece = CYRILLIC.get(piece, piece)
+        rest = re.sub("-{2,}(?=[a-h])", "-", rest)  # a long dash in two pieces
+    return reading[:at] + piece + rest
 
 
 def _with_number(reading: str) -> str:
@@ -840,6 +975,44 @@ def _put_signs(words: list[Word], new_text: dict[int, str], tries: dict[int, lis
             signed = next(filter(None, (_signed(new_text.get(i, words[i].text), read) for read in reads)), None)
             if signed:
                 new_text[i] = signed
+
+
+def _signs_after(words: list[Word], new_text: dict[int, str], gray: np.ndarray, model: GlyphClassifier
+                 ) -> dict[int, str]:
+    """The words whose move is followed by something that is neither a mark, a check nor a sign, where the network sees
+    an evaluation sign (``SIGN_SURE``): index of the word -> its text with the sign ("♗e6F" -> "♗e6∓"). The move and
+    its check are not touched, but for a "+" alone that the network sees as a sign with a plus in it (``PLUS_SIGNS``).
+    The word's glyphs are cut in each way (``CUTS``) until one shows the sign."""
+    tails = {}
+    for i, word in enumerate(words):
+        text = new_text.get(i, word.text)
+        ends = list(MOVE_END.finditer(text))
+        plus = ends and LONE_PLUS.match(text[ends[-1].end():])
+        if plus:
+            tails[i] = text[:ends[-1].end()] + plus[1], plus[2], PLUS_SIGNS
+            continue
+        end = ends[-1].end() if ends else 0
+        check = A_CHECK.match(text, end)
+        end = check.end() if check else end
+        tail = ends and SIGN_TAIL.match(text[end:])
+        if tail and tail[2] not in NO_SIGN and not any(c in RARE_SIGNS for c in tail[2]):
+            tails[i] = text[:end] + tail[1], tail[3], TAIL_SIGNS
+    out, count = {}, {}
+    for depth in CUTS:
+        todo = _cut_anew(gray, {i: words[i].box for i in tails if i not in out}, depth, count)
+        for (i, _), read in zip(todo, _read_words(model, [glyphs for _, glyphs in todo])):
+            sign = _last_sign(read)
+            if sign and sign in tails[i][2]:
+                out[i] = tails[i][0] + sign + tails[i][1]
+    return out
+
+
+def _last_sign(read: list[tuple[str, float]]) -> str:
+    """The evaluation sign the word's glyphs end with, closing punctuation and glyphs not read left out, or ""."""
+    k = len(read) - 1
+    while k >= 0 and (read[k][0] in CLOSING or read[k][1] < LIKELY):
+        k -= 1
+    return read[k][0] if k > 0 and read[k][0] in TAIL_SIGNS and read[k][1] >= SIGN_SURE else ""
 
 
 class _Patch:

@@ -3,7 +3,7 @@
 Recognised: move numbers in every form books use (``12.``, ``12...``, ``12…``, ``12. ...``), a Black move
 without its number but with its dots (``...Nf6``, ``…Nf6``, the dots part of the move), moves in
 short algebraic with piece letters of any language or figurines (``Nf3``, ``Cf3``, ``♘f3``), long
-algebraic (``e2-e4``, ``Ng1-f3``), castling (``O-O``, ``0-0-0``), captures with ``x``, ``:`` or ``×``,
+algebraic (``e2-e4``, ``Ng1-f3``), castling (``O-O``, ``0-0-0``, ``0—0``), captures with ``x``, ``:`` or ``×``,
 promotion in its four forms (``e8=Q``, ``e8Q``, ``e8(Q)``, ``e8/Q``), descriptive notation (``P-K4``,
 ``N-KB3``, ``PxP``, ``C3BR``), annotation and evaluation signs (``!?``, ``±``, ``⩲``, ``+-``, ``□``, ``∆``),
 results (``1-0``, ``½-½``) and the diagram mark ``(D)``.
@@ -30,12 +30,12 @@ _LEAD = r"(?:Кр|[" + PIECES + "s" + "HWGVJŞM" + CYRILLIC + r"])"
 # Move number: white "12.", black "12...", "12…", "12. ...", "12 ...", "12. . .", "12..". Never followed
 # by a digit ("2.5-1.5" is a score) nor glued to another number ("1985." is a year).
 _NUMBER = (r"(?<![\d.,/])\d{1,3}(?!\d)"
-           r"(?:\s*\.\s*(?:\.\.\.|…)|\.\s\.\s\.|\.\.\.|…|\.\.(?![.\d])|\s(?:\.\.\.|…)|\.(?![.\d])|\.(?=0[-–]0))")
+           r"(?:\s*\.\s*(?:\.\.\.|…)|\.\s\.\s\.|\.\.\.|…|\.\.(?![.\d])|\s(?:\.\.\.|…)|\.(?![.\d])|\.(?=0[-–—−]0))")
 _SIGN = (r"\+/=|=/\+|\+/-|-/\+|[+][-–−—](?![-–−—+])|[-–−—][+]|[!?]{1,2}"
          r"|[±∓⩱⩲=∞□⨀⊙ʘ⇄⇆⌓△▼⯹⟳↑→⨁○Δ∆]")
-# A sign glued to the move, then the novelty mark "N", glued or after one space ("9...Ba6!N", "c4! N"); never the
-# knight that opens the next descriptive move ("N-KB3").
-_SUFFIX = r"(?:" + _SIGN + r"|oo(?![A-Za-z]))?(?: ?N(?![A-Za-z0-9\-–—]))?"
+# A sign glued to the move, or a mark and an evaluation ("13.Ne1!?⩲", "b5!↑"), then the novelty mark "N", glued or after
+# one space ("9...Ba6!N", "c4! N"); never the knight that opens the next descriptive move ("N-KB3").
+_SUFFIX = r"(?:[!?]{1,2}(?=[^\s!?]))?(?:" + _SIGN + r"|oo(?![A-Za-z]))?(?: ?N(?![A-Za-z0-9\-–—]))?"
 _CHECK = r"(?:\+(?=[-–−—]\+)|[+#†‡](?![-–−—/]))?"  # "Qe1+-+" is check then -+; "Rxe4+-" is not check
 _CAPTURE = "[x:×]"
 # OCR of old books spaces the capture out ("L : c3", "d : e5"): a space, never a line break, on either side,
@@ -49,7 +49,7 @@ _MOVE = (r"(?:" + _LEAD + r"?[a-h][1-8] ?[-–—x:×] ?[a-h](?:[18]" + _PROMOTI
          r"|" + _LEAD + r"[a-h]?[1-8]?(?:" + _CAPTURE + "|" + _SPACED_CAPTURE + r")?[a-h][1-8]"
          r"|[a-h](?:" + _CAPTURE + "|" + _SPACED_CAPTURE + r")?[a-h]?(?:[18]" + _PROMOTION + r"|[1-8]"
          + _EN_PASSANT + r"?)"
-         r"|[Oo0][-–][Oo0](?:[-–][Oo0])?)" + _CHECK)
+         r"|(?<![^\W_])[Oo0][-–—−][Oo0](?:[-–—−][Oo0])?)" + _CHECK)  # a long dash in old books; not in "então—o"
 # Descriptive notation, English ("P-K4", "Kt-KB3", "B-Kt5", "QxP ch", "R-Q1 dis ch") and Spanish/Italian
 # ("P4R", "CxA"). Old English books write the knight Kt, also in squares ("B-Kt5", "KtxKt"); check is "ch",
 # often apart from the move. A man is named by its file too ("KRP", "QxNP"). Scanned books read by OCR
@@ -172,8 +172,9 @@ def _with_variation_label(text: str, out: list[tuple[int, int]]) -> list[tuple[i
 
 
 # "a) 7...♕c7 8.exd6", "b2) The knight…", "1a) 14.Qe2", "2c11) The knight…": the label of a variation that opens
-# a text. Models write it as a word of their language ("a)" → "e)" in Portuguese) or drop it ("1a)").
-VARIATION_LABEL = re.compile(r"\s*((?:[A-Za-z]\d{0,2}|\d{1,2}[a-z](?:\d{1,2}[a-z]?)*)\))(?=\s)")
+# a text. Models write it as a word of their language ("a)" → "e)" in Portuguese) or drop it ("1a)", "A2.1)").
+VARIATION_LABEL = re.compile(r"\s*((?:[A-Za-z]\d{0,2}(?:\.\d{1,2})*|\d{1,2}(?:\.\d{1,2})+"
+                             r"|\d{1,2}[a-z](?:\d{1,2}[a-z]?)*)\))(?=\s)")
 
 
 # "12.Cd5 y 13.Cf3", "Nf3 o Nc3": the words "and" and "or" of one letter (Spanish, Portuguese, Italian, Russian…).
@@ -214,7 +215,7 @@ PIECE_LETTERS = {
 WHITE_FIGURINES, BLACK_FIGURINES = "♔♕♖♗♘", "♚♛♜♝♞"
 NOTATION_STYLES = ("original", "letters", "figurine")
 _PROMOTED = re.compile(r"[18](?:=|\(|/)?(.)")
-_CASTLING = re.compile(r"[\d\s.…]*[Oo0][-–][Oo0]")  # after its number or dots
+_CASTLING = re.compile(r"[\d\s.…]*[Oo0][-–—−][Oo0]")  # after its number or dots
 
 
 def localise(text: str, style: str, source: str = "en", target: str = "en") -> str:

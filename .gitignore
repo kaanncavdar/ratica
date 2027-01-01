@@ -13,3 +13,4 @@ CLAUDE.md
 
 # Chess benchmark results (machine-specific)
 bench/out/
+bench/data/local/

@@ -133,6 +133,49 @@ Fração dos tokens com casa que não formam lance, na leitura de hoje. Nas pág
 
 ## 4. Ordem
 
+**Situação em 31/12/2026** (ramo `ocr-etapa-1`): P1a, P2, P3, P4 e P5 implementados; P7 implementado e desligado por
+padrão (só relê quando o leitor pede); P1b com as 24 páginas sorteadas em `bench/data/local/ocr/`, à espera da
+transcrição; P6 à espera da decisão sobre os pesos.
+
+Medido pela régua (`bench/ocr.py`, 12 livros de figurina, antes → depois, páginas densas / por sorteio):
+
+| | lances | sinais de avaliação |
+|---|---|---|
+| nítidas | 99,40% → 99,40% / 99,50% → 99,56% | 95,88% → 96,39% / 94,20% → 95,65% |
+| degradadas | 81,13% → 83,33% / 85,94% → 87,05% | 61,34% → 79,90% / 63,77% → 79,71% |
+
+Nenhum livro perdeu lance nem sinal. Nas degradadas os lances a mais caem de 172 para 163. Três contadores sobem ou
+descem um: um sinal a mais nas densas (o `±` novo está certo; deixou de esconder um errado antigo) e um lance numerado
+errado a mais nas do sorteio, com um a menos nas densas. Figurinas em 100 páginas de 10 livros de letras: 0 (antes, 111).
+
+**Situação em 01/01/2027** (ramo `ocr-roque-clearscan`): P9 implementado e medido: nos 12 livros, nenhuma diferença nas
+quatro condições (nítidas e degradadas, densas e por sorteio). P8 implementado, só age quando o leitor pede a releitura
+(`src/ratica/retyped.py`). A página fica como está: os lances, números e sinais vêm da releitura, a prosa é a do PDF, e o
+negrito sai da espessura de cada palavra, não da fonte, porque uma mesma fonte `Fd…` mistura pesos.
+
+Lances inteiros na camada → depois do P8, em 4 páginas de cada livro (isto mede transporte e forma, não acerto):
+
+| Livro | antes | depois | na releitura |
+|---|---|---|---|
+| Burgess | 0 | 362 | 364 |
+| Karpov 1 (*World Champions*) | 3 | 803 | 804 |
+| *Minor Piece Endings* | 3 | 391 | 391 |
+| *Pawnless Endings* | 0 | 270 | 270 |
+| *Practical Chess Defence* | 1 | 196 | 198 |
+| *Secrets of Chess Training* | 1 | 130 | 129 |
+| *Build Up* | 1 | 173 | 172 |
+
+Portão do P8, ponto a ponto:
+- **95% dos lances no gabarito: não medido.** Falta o gabarito (P1b); por isso o passo fica desligado por padrão.
+- Prosa: nas mesmas páginas, só saem palavras que eram lance mal lido.
+- Letra antiga sob a nova: nenhuma, em uma página de Burgess, Karpov 1 e *Minor Piece* traduzida e vista a olho.
+- Corpo: sem redução nesses livros. Número de blocos: muda (*Minor Piece* 112 → 96, *Build Up* 104 → 118), porque lances
+  que passavam por fórmula voltam a ser parágrafo. O portão pedia número igual.
+- Negrito: 92,9% de acordo com os colchetes de Karpov 1; em *Practical Chess Defence* quase não é achado, porque os dois
+  pesos saem quase iguais na impressão. As 10 páginas a olho ainda não foram vistas.
+- Euwe: texto idêntico. Schiller: a releitura não é oferecida, e o livro fica como está.
+- Resto conhecido: onde a releitura também erra, fica o texto antigo (`22 •• ..:.Xc4!`), e sobra algum ruído (`-H—`).
+
 Um PR por linha. "Precisa de" é a dependência real; o que não depende pode andar junto.
 
 | Passo | O que entrega | Precisa de |

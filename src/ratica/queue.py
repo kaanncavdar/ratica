@@ -11,15 +11,15 @@ import string
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-from . import contents
+from . import asides, contents
 from . import pairs, styles
 from .captions import STARS, caption
 from .docmodel import LABEL, Book, letters, text_hash
 from .notation import FIGURINES, is_notation_only, leading, localise
 from .postedit import postedit
 from .terms import terms_in
-from .protect import (book_players, fill_placeholders, is_intact, kept_terms, protect, same_spans,
-                      unprotect, with_placeholders)
+from .protect import (KEEP_CLOSE, book_players, fill_placeholders, is_intact, kept_terms, protect,
+                      same_spans, unprotect, with_placeholders)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS blocks (
@@ -53,6 +53,14 @@ CREATE TABLE IF NOT EXISTS phrases (
     PRIMARY KEY (hash, phrase)
 );
 -- The settings the translations were made with (source language, glossary, model), one row each.
+-- The corrections of texts that the book no longer has (it was read again, and reads otherwise there): offered for the
+-- text now in their place.
+CREATE TABLE IF NOT EXISTS corrected (
+    hash TEXT PRIMARY KEY,
+    src TEXT NOT NULL,
+    out TEXT NOT NULL,
+    page INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS job (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -75,21 +83,25 @@ class JobStore:
         for table in ("blocks", "cache"):  # jobs saved before the review report kept no reason
             if "reason" not in {row[1] for row in self.db.execute(f"PRAGMA table_info({table})")}:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN reason TEXT NOT NULL DEFAULT ''")
+        if "page" not in {row[1] for row in self.db.execute("PRAGMA table_info(blocks)")}:  # 0: not known
+            self.db.execute("ALTER TABLE blocks ADD COLUMN page INTEGER NOT NULL DEFAULT 0")
 
     def load(self, book: Book, keep_terms=(), made_with: dict[str, str] | None = None, terms=()):
         self._settings(made_with or {})
-        rows = [(b.id, block_key(b.text, keep_terms, terms), b.text, int(b.translatable)) for b in book.blocks]
+        rows = [(b.id, block_key(b.text, keep_terms, terms), b.text, int(b.translatable), b.page) for b in book.blocks]
+        self._keep_corrections({b.text for b in book.blocks})
         # A block whose text changed (new PDF, or improved extraction) starts over; text that
         # was already translated elsewhere is still reused through its hash. A reviewer's translation of the same
         # text stays when only the names to keep changed, and is saved under the new hash.
         self.db.executemany("""
-            INSERT INTO blocks (id, hash, src, translatable) VALUES (?, ?, ?, ?)
+            INSERT INTO blocks (id, hash, src, translatable, page) VALUES (?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET hash = excluded.hash, src = excluded.src,
                 translatable = excluded.translatable,
                 out = CASE WHEN blocks.status = 'reviewed' AND blocks.src = excluded.src THEN blocks.out END,
                 status = CASE WHEN blocks.status = 'reviewed' AND blocks.src = excluded.src THEN 'reviewed'
                     ELSE 'pending' END
             WHERE blocks.hash != excluded.hash OR blocks.translatable != excluded.translatable""", rows)
+        self.db.executemany("UPDATE blocks SET page = ? WHERE id = ?", [(b.page, b.id) for b in book.blocks])
         self.db.execute("INSERT OR REPLACE INTO cache (hash, out, status, reason) "
                         "SELECT hash, out, status, reason FROM blocks WHERE status = 'reviewed'")
         current = {b.id for b in book.blocks}
@@ -100,6 +112,38 @@ class JobStore:
         # A text translated before, whatever its block was: from here on, pending is what the engine is needed for.
         self.db.execute("UPDATE blocks SET out = cache.out, status = cache.status, reason = cache.reason FROM cache "
                         "WHERE cache.hash = blocks.hash AND blocks.status = 'pending'")
+        self.db.commit()
+
+    def _keep_corrections(self, texts: set[str]):
+        """Set aside the corrections of the texts that are not among the book's ``texts`` any more."""
+        lost = [row for row in self.db.execute("SELECT hash, src, out, page FROM blocks WHERE status = 'reviewed'")
+                if row[1] not in texts]
+        self.db.executemany("INSERT OR REPLACE INTO corrected (hash, src, out, page) VALUES (?, ?, ?, ?)", lost)
+
+    def kept_corrections(self) -> list[tuple[str, str, int]]:
+        """(text, correction, page) of each text corrected that the book does not have any more; page 0: not known."""
+        return self.db.execute("SELECT src, out, page FROM corrected ORDER BY page").fetchall()
+
+    def copy_used(self) -> str | None:
+        """What the book was read from when it was translated (``copies.key_of``); "" when it is to be read as this
+        version does, None for a job that does not say."""
+        row = self.db.execute("SELECT value FROM job WHERE key = 'copy'").fetchone()
+        return row[0] if row else None
+
+    def use_copy(self, key: str) -> str:
+        """Record the copy the book is read from now; returns the one it was read from before, "" when not known."""
+        saved = dict(self.db.execute("SELECT key, value FROM job WHERE key IN ('copy', 'copy before')"))
+        self.db.execute("DELETE FROM job WHERE key = 'copy before'")
+        self.db.execute("INSERT OR REPLACE INTO job (key, value) VALUES ('copy', ?)", (key,))
+        self.db.commit()
+        return saved.get("copy") or saved.get("copy before", "")
+
+    def leave_copy(self):
+        """The book was read again: the next translation goes on from the new copy, which takes this one's place."""
+        before = self.copy_used()
+        if before:
+            self.db.execute("INSERT OR REPLACE INTO job (key, value) VALUES ('copy before', ?)", (before,))
+        self.db.execute("INSERT OR REPLACE INTO job (key, value) VALUES ('copy', '')")
         self.db.commit()
 
     def _settings(self, made_with: dict[str, str]):
@@ -346,9 +390,18 @@ def _quotes_kept(src: str, out: str) -> str:
     return out
 
 
+def _stop_lost(src: str, out: str) -> bool:
+    """"…the pawn on g5." → "…o peão <keep>g5</keep>": the text ends in a move, without its full stop. Not a "!",
+    which would pass for a mark of the move."""
+    if src[-1:] != "." or not out.endswith(KEEP_CLOSE) or out.removesuffix(KEEP_CLOSE)[-1:] in ".!?…)]":
+        return False
+    letters = [c for c in _KEPT.sub("", out) if c.isalpha()]
+    return not letters or ord(letters[-1]) < LETTERS_WITH_STOPS
+
+
 def _ends_kept(src: str, out: str) -> str:
     # "Tablas." → "Empate": a short text loses its full stop; "(rodeo)" → "flanqueamento": its brackets.
-    if src[-1:] in ".!?" and out[-1].isalnum() and ord(out[-1]) < LETTERS_WITH_STOPS:
+    if src[-1:] in ".!?" and out[-1].isalnum() and ord(out[-1]) < LETTERS_WITH_STOPS or _stop_lost(src, out):
         out = out + src[-1]
     if _enclosed(src) and out[0] not in (src[0], WIDE.get(src[0])):
         out = src[0] + out + src[-1]
@@ -435,11 +488,13 @@ SECTION_TITLE_WORDS = 12
 # mark of a note or a rule that opens a paragraph. The model drops it, so it is not sent and goes back in front of
 # the translation as it is, like a section number. So does the number of a game: "№ 3 Сицилианская защита (B90)"
 # came back "Defesa Siciliana (B90)". And that of an exercise, sometimes set against its text: "#13. Juega el negro",
-# "#6.Nuevamente" (95% of 3000 came back without it), or "458. Juega el blanco.": not a year ("1972. Spassky…") nor
-# the day of a date ("3. November 1972"), which the model writes as its language does.
+# "#6.Nuevamente" (95% of 3000 came back without it), or "458. Juega el blanco.", "10.Your move.", "25/ The knight…",
+# "20.— The knight is under attack.": not a year ("1972. Spassky…") nor the day of a date ("3. November 1972"), which
+# the model writes as its language does.
 NOTE_MARK = re.compile(r"^(?:(?:\((?:\d{1,3}|[A-Za-z]|[ivxlc]{1,6}|[IVXLC]{1,6})\.?\)[.:]?|(?:\d{1,3}|[a-z])\)"
                        r"|[IVXLC]{1,6}\.|[№#] ?\d{1,4}[A-Z]?\.?)\s+|#\d{1,4}\.)(?=\S)"
-                       r"|^\d{1,3}\.\s+(?=[^\W\d_a-zà-öø-ÿ][^\W\d_]{2,}(?!\w|\.?\s+\d))")
+                       r"|^\d{1,3}(?:/|\.\s?[—–])\s+(?=[“\"]?[^\W\d_])"
+                       r"|^\d{1,3}\.\s*(?=[^\W\d_a-zà-öø-ÿ][^\W\d_]{2,}(?!\w|\.?\s+\d))")
 # The ECO code that closes the heading of a game: "Сицилианская защита (B90)" came back without it half the time.
 TRAILING_ECO = re.compile(r"\s*\([A-E]\d{2}\)$")
 
@@ -642,7 +697,7 @@ def _ask(src: str, translate, keep_terms, context: str | None) -> tuple[str, str
             out = _unglue(tagged, out)
         why = _fault(out, tagged, spans, target)
         if not why:
-            plain = unprotect(out)
+            plain = asides.kept(src, unprotect(out), spans)
             edited = postedit(plain, target)
             return edited if same_spans(plain, edited, spans) else plain, "done", ""
     return src, "kept_source", why

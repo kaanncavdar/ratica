@@ -47,9 +47,13 @@ def picture_cover(page) -> float:
     covered = set()
     for img in page.get_images(full=True):
         for r in page.get_image_rects(img[0]):
-            covered.update(product(_grid_points(r.x0, r.x1, page.rect.width),
-                                   _grid_points(r.y0, r.y1, page.rect.height)))
+            covered.update(grid_cells(page, r))
     return len(covered) / COVER_GRID ** 2
+
+
+def grid_cells(page, r: pymupdf.Rect) -> product:
+    """The points of the page's grid (``COVER_GRID`` across and down) that the box covers."""
+    return product(_grid_points(r.x0, r.x1, page.rect.width), _grid_points(r.y0, r.y1, page.rect.height))
 
 
 def _grid_points(start: float, end: float, length: float) -> range:

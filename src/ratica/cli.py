@@ -31,15 +31,16 @@ from pathlib import Path
 
 import pymupdf
 
-from . import __version__, boardfonts, diagram_ocr, glyph_ocr, hardware, keeplist, lifeline, pairs, paths, textocr
+from . import (__version__, boardfonts, copies, diagram_ocr, glyph_ocr, hardware, keeplist, lifeline, pairs, paths,
+               reread, textocr)
 from .console import Console
 from .detect import detect_language
 from .docmodel import count_words
 from .engine import LANGUAGES, language_name
 from .extract import extract
 from .notation import NOTATION_STYLES
-from .service import (Settings, book_estimate, downloads_size, load_settings, prepare, remove_downloads, saved_ids,
-                      translate_pdf, unreadable)
+from .service import (Settings, book_estimate, copy_used, downloads_size, load_settings, prepare, read_anew,
+                      remove_downloads, saved_ids, translate_pdf, unreadable)
 
 DOWNLOAD_GB = 5  # the engine and the model, about
 DONE, FAILED, REFUSED, STOPPED = 0, 1, 2, 130  # exit codes
@@ -329,11 +330,12 @@ def check_command(a) -> int:
 def _check(a, pdf: Path) -> dict:
     """What ``translate`` would find in the book, told without reading scans, downloading or translating."""
     _openable(pdf)
-    cached = textocr.cache_path(pdf)
+    used = copy_used(pdf, Path(a.out) if a.out else pdf.parent, a.to) if a.to else ""
+    ready = textocr.ready(pdf, used)  # the copy ``translate`` would go on from
     with pymupdf.open(pdf) as doc:
         pages = doc.page_count
-        unread = 0 if cached.exists() else len(textocr.unread_pages(doc))
-    book = extract(cached if cached.exists() else pdf)
+        unread = 0 if ready else max(len(textocr.unread_pages(doc)), textocr.pending(pdf, used))
+    book = extract(ready or pdf)
     todo = [b for b in book.blocks if b.translatable]
     source = a.source if a.source != "auto" else _detected(book) if todo else None
     facts = {"pages": pages, "scanned_pages_to_read": unread, "can_read_scans": textocr.find_tesseract() is not None,
@@ -355,7 +357,7 @@ def _check(a, pdf: Path) -> dict:
 def _say_facts(a, pdf: Path, facts: dict):
     lines = [str(pdf), f"  Pages: {facts['pages']}"]
     if facts["scanned_pages_to_read"]:
-        lines.append(f"  Scanned pages with no text: {facts['scanned_pages_to_read']} ("
+        lines.append(f"  Scanned pages to read: {facts['scanned_pages_to_read']} ("
                      + ("`ratica translate` or `ratica ocr` reads them" if facts["can_read_scans"]
                         else "they cannot be read: Tesseract is not installed") + ")")
     if facts["source"]:
@@ -387,12 +389,13 @@ def _ocr(a, pdf: Path) -> dict:
     with pymupdf.open(pdf) as doc:
         pages = _pages(a.pages, doc.page_count) if a.pages else None
         scans = set(textocr.textless_scans(doc))
-        whole = pages is None and bool(textocr.unread_pages(doc))  # as ``translate`` reads it, and keeps it
+        copy = textocr.ready(pdf, "") if pages is None else None  # read before, for a translation or by this command
+        whole = pages is None and bool(copy not in (None, pdf) or textocr.unread_pages(doc))  # read as for translation
         wanted = list(range(doc.page_count)) if pages is None else pages
     to_read = [i for i in wanted if i in scans]
-    if not to_read and not a.text:
+    if not to_read and not whole and not a.text:
         raise Refused("there is nothing to read: no scanned page without text here (--text writes the text it has)")
-    if to_read and textocr.find_tesseract() is None:
+    if to_read and not (whole and copy) and textocr.find_tesseract() is None:
         raise Refused("Tesseract is not installed: scanned pages cannot be read (see `ratica doctor`)")
     part = f".p{re.sub(r'[^0-9-]+', '_', a.pages.strip())}" if a.pages else ""
     out = (Path(a.out) if a.out else pdf.parent) / f"{pdf.stem}{part}.ocr{'.txt' if a.text else '.pdf'}"
@@ -401,6 +404,9 @@ def _ocr(a, pdf: Path) -> dict:
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         read = _read_pages(a, pdf, wanted, to_read, whole, Path(tmp) / "pages.pdf")
+        failed = [wanted[i] + 1 for i in textocr.failed_pages(read)] if to_read else []
+        if failed:
+            a.say.warning(f"these pages could not be read and have no text: {', '.join(map(str, failed))}")
         half = out.with_name(f"{out.stem}.writing{out.suffix}")
         try:
             if a.text:
@@ -412,7 +418,7 @@ def _ocr(a, pdf: Path) -> dict:
             half.unlink(missing_ok=True)
     if not a.json:
         a.say.result(str(out))
-    return {"output": str(out), "pages": len(wanted), "pages_read": len(to_read)}
+    return {"output": str(out), "pages": len(wanted), "pages_read": len(to_read) - len(failed), "pages_failed": failed}
 
 
 def _read_pages(a, pdf: Path, wanted: list[int], to_read: list[int], whole: bool, place: Path) -> Path:
@@ -558,14 +564,52 @@ def _keep_terms(a) -> list[str]:
 
 def _read_book(a, pdf: Path):
     """The book, its scanned pages read with Tesseract first (unless --no-ocr); its warnings said."""
-    if not a.no_ocr and (pending := textocr.pending(pdf)):
-        a.say.note(f"Reading {pending} scanned pages with Tesseract (once: the result is kept)…")
-    text_pdf = pdf if a.no_ocr else textocr.readable(
-        pdf, a.source, on_progress=lambda d, t: a.say.progress("ocr", f"Read {d}/{t} pages", last=d == t))
+    text_pdf = pdf if a.no_ocr else _read_scans(a, pdf)
+    if text_pdf != pdf and (failed := textocr.unread(text_pdf)):
+        a.say.warning(f"{len(failed)} pages could not be read and are left out (--reread tries them again)")
     book = extract(text_pdf)
     for warning in book.warnings:
         a.say.warning(warning)
     return book
+
+
+def _read_scans(a, pdf: Path) -> Path:
+    """The PDF with the text of its scanned pages: the copy the translation goes on from, or a new one (--reread)."""
+    out = Path(a.out) if a.out else pdf.parent
+    again = a.reread is True and _read_again(a, pdf)
+    used = "" if again else copy_used(pdf, out, a.to)
+    if a.reread is False and (reread.chosen(pdf) == copies.REREAD or copies.is_reread(used)):
+        reread.choose(pdf, False)
+        if copies.is_reread(used):
+            read_anew(pdf, out, a.to)
+            used = ""
+    if pending := textocr.pending(pdf, used):
+        a.say.note(f"Reading {pending} scanned pages with Tesseract (once: the result is kept)…")
+    text_pdf = textocr.readable(pdf, a.source, used=used, again=again,
+                                on_progress=lambda d, t: a.say.progress("ocr", f"Read {d}/{t} pages", last=d == t))
+    if again:
+        read_anew(pdf, out, a.to)
+    return text_pdf
+
+
+def _read_again(a, pdf: Path) -> bool:
+    """--reread: the pages with no text are to be read again, and those with a text layer when a trial says they are worth
+    it. False: there is nothing to read again."""
+    result = reread.trial(pdf, a.source)
+    with pymupdf.open(pdf) as doc:
+        unread = bool(textocr.unread_pages(doc))
+    if result.missing:
+        what = {reread.TESSERACT: "Tesseract", reread.GLYPHS: "the glyph model (see `ratica doctor`)",
+                reread.LANGUAGE: f"Tesseract's data for {language_name(result.lang)}"}[result.missing]
+        a.say.warning(f"the text layer is kept: to read the pages again {what} is missing")
+        return unread and result.missing != reread.TESSERACT
+    if result.pages:
+        a.say.note(f"On {reread.TRIAL_PAGES} pages tried, the text layer has {result.before} whole moves and a new "
+                   f"reading {result.after}: "
+                   + ("the book is read again" if result.better else "the text layer is kept"))
+        if result.family:  # too few moves on the pages tried say nothing for good
+            reread.choose(pdf, result.better, result)
+    return result.better or unread
 
 
 def _detected(book) -> str:
@@ -695,6 +739,10 @@ def _add_translate(t: argparse.ArgumentParser):
                         "(a wrong word the model used, say); the rest of a book translated before is kept")
     t.add_argument("--no-ocr", action="store_true",
                    help="scanned books: do not read the pages that have no text layer with Tesseract")
+    t.add_argument("--reread", action=argparse.BooleanOptionalAction, default=None,
+                   help="scanned books: read the pages again, with this version of Ratica if an earlier one read them, "
+                        "or in place of a text layer whose figurines are garbled, when a trial on a few pages reads many "
+                        "more moves; --no-reread goes back to the scan's own text layer")
     adv = t.add_argument_group("advanced: use your own engine")
     adv.add_argument("--server-url", help="URL of a running llama-server")
     adv.add_argument("--llama-server", help="path to a llama-server executable")
@@ -717,7 +765,7 @@ def main(argv=None) -> int:
         a.say.error(str(e))
         return REFUSED
     except KeyboardInterrupt:
-        a.say.note({"translate": "Stopped. What was translated is saved: run the same command again to go on.",
+        a.say.note({"translate": "Stopped. What was done is saved: run the same command again to go on.",
                     "setup": "Stopped. Run `ratica setup` again to go on with the download."}.get(a.command, "Stopped."))
         return STOPPED
     except Exception as e:

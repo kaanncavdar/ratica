@@ -197,7 +197,7 @@ def test_check_does_not_read_a_scan(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(textocr, "searchable", lambda *a, **k: pytest.fail("reads the scan"))
     assert main(["check", str(_scanned_book(tmp_path, 2))]) == 0
     out = capsys.readouterr().out
-    assert "Scanned pages with no text: 2" in out and "known once the scanned pages are read" in out
+    assert "Scanned pages to read: 2" in out and "known once the scanned pages are read" in out
 
 
 # --- ocr -------------------------------------------------------------------------------------------------------------
@@ -247,12 +247,40 @@ def test_pages():
             cli._pages(wrong, 10)
 
 
-def test_a_page_that_fails_leaves_the_others_unread(tmp_path, monkeypatch):
-    """Ctrl+C (any error) waited for Tesseract to read all the pages handed to it."""
-    read = []
+def test_ocr_says_which_pages_could_not_be_read(tmp_path, monkeypatch, capsys):
+    _tesseract_with("eng")
+    monkeypatch.setattr(glyph_ocr, "load", lambda: None)
+    real = textocr._tesseract_page
 
     def page(exe, tmp, lang, i):
-        read.append(i)
+        if i == 1:  # the second of the pages asked for
+            raise OSError("Tesseract failed")
+        return real(exe, tmp, lang, i)
+
+    monkeypatch.setattr(textocr, "_tesseract_page", page)
+    scan = _scanned_book(tmp_path, 4)
+    assert main(["ocr", str(scan), "--pages", "2,4", "--source", "en", "--json"]) == 0
+    said = capsys.readouterr()
+    (told,) = json.loads(said.out)
+    assert told["pages_read"] == 1 and told["pages_failed"] == [4]
+    assert "could not be read and have no text: 4" in said.err
+
+
+def test_check_and_ocr_take_the_copy_read_before(tmp_path, monkeypatch, capsys):
+    _tesseract_with("eng")
+    monkeypatch.setattr(glyph_ocr, "load", lambda: None)
+    scan = _scanned_book(tmp_path, 2)
+    copy = textocr.readable(scan, "en")
+    monkeypatch.setattr(textocr, "searchable", lambda *a, **k: pytest.fail("reads the scan again"))
+    assert main(["check", str(scan), "--to", "pt", "--json"]) == 0
+    (facts,) = json.loads(capsys.readouterr().out)
+    assert facts["scanned_pages_to_read"] == 0 and facts["words"] > 20
+    assert main(["ocr", str(scan)]) == 0
+    assert (tmp_path / "scan.ocr.pdf").read_bytes() == copy.read_bytes()
+
+
+def test_ctrl_c_while_reading_leaves_no_copy(tmp_path, monkeypatch):
+    def page(*_):
         raise KeyboardInterrupt
 
     monkeypatch.setattr(textocr, "installed_languages", lambda exe: {"eng"})

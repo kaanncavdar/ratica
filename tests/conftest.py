@@ -1,4 +1,5 @@
 import json
+import sys
 import struct
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -111,3 +112,18 @@ def tall_font(ascender=3.12, descender=-2.46) -> bytes:
     struct.pack_into(">hh", buf, tables["OS/2"] + 68, up, down)
     struct.pack_into(">HH", buf, tables["OS/2"] + 74, up, -down)
     return bytes(buf)
+
+
+@pytest.fixture(autouse=True)
+def preferences_of_their_own(tmp_path, monkeypatch):
+    """The window's tests save its choices: not over those of who runs them."""
+    gui = sys.modules.get("ratica.gui")
+    if gui is None:
+        return
+    real = gui.QSettings
+
+    class Own(real):
+        def __init__(self, *_):
+            super().__init__(str(tmp_path / "preferences.ini"), real.Format.IniFormat)
+
+    monkeypatch.setattr(gui, "QSettings", Own)

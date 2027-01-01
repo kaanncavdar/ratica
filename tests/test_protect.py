@@ -212,3 +212,15 @@ def test_a_correction_that_rewrites_a_kept_name_is_seen():
 def test_a_name_is_kept_with_either_apostrophe():
     for name in ("O'Kelly", "O’Kelly"):
         assert protect("Then O'Kelly and O’Kelly play.", [name])[1] == ["O'Kelly", "O’Kelly"]
+
+
+@pytest.mark.parametrize("pair", [
+    "Averbakh,Y-Korchnoi,V", "Rodriguez,W (2485)-Kramnik,V (2710)", "Jaeger,G–Bonus,C", "Gligoric, S-Larsen, B",
+])
+def test_players_joined_by_a_bare_hyphen_are_kept(pair):
+    """"Averbakh,Korchnoi,V" and "Rodriguez, as brancas (2485)-Kramnik, as pretas" came back."""
+    assert pair in protect(f"Black resigned. 0-1 {pair} Erevan 1965.")[1]
+
+
+def test_a_surname_with_a_hyphen_is_one_player():
+    assert protect("Won by Vachier-Lagrave, M in 2015.")[1] == []
