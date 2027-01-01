@@ -391,6 +391,9 @@ def test_the_number_of_a_date_or_of_a_sentence_going_on_is_sent_with_it(tmp_path
      "Melhor é 30.Kf1! (30.Be3 perde.) 30...Kg7! b) 30.Kd1 empata."),
     # It goes on in the next paragraph, which closes it.
     ("(9.Nd2 was an idea of the late", "9.Nd2 foi uma ideia do falecido", "(9.Nd2 foi uma ideia do falecido"),
+    # Square brackets, as most opening books set them.
+    ("Or 14.Qf3 Bg7 [14...Be7 see 13...Be7] 15.a3 is fine.", "Ou 14.Qf3 Bg7 14...Be7 veja 13...Be7 15.a3 é bom.",
+     "Ou 14.Qf3 Bg7 [14...Be7 veja 13...Be7] 15.a3 é bom."),
     # Where it ended cannot be told.
     ("White waits (25...Nxd5 is a blunder) and then plays on.", "As brancas esperam 25...Nxd5 é um erro e seguem.",
      "As brancas esperam 25...Nxd5 é um erro e seguem."),
