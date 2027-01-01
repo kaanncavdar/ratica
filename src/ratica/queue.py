@@ -11,7 +11,7 @@ import string
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-from . import contents
+from . import asides, contents
 from . import pairs, styles
 from .captions import STARS, caption
 from .docmodel import LABEL, Book, letters, text_hash
@@ -686,7 +686,7 @@ def _ask(src: str, translate, keep_terms, context: str | None) -> tuple[str, str
             out = _unglue(tagged, out)
         why = _fault(out, tagged, spans, target)
         if not why:
-            plain = unprotect(out)
+            plain = asides.kept(src, unprotect(out), spans)
             edited = postedit(plain, target)
             return edited if same_spans(plain, edited, spans) else plain, "done", ""
     return src, "kept_source", why
