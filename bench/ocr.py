@@ -11,6 +11,7 @@ reader gets. Two picks of pages: the densest in signs (those of ``bench/sinais.p
     uv run python bench/ocr.py strays --label p2      figurines read in books printed with letters (there are none)
     uv run python bench/ocr.py sheets                 the pages of real scans to transcribe by hand, drawn by lot
     uv run python bench/ocr.py gold --label p2        real scans against the pages transcribed
+    uv run python bench/ocr.py draw|read|gold --final the last test: books and pages no rule was written on
 
 Items are counted page by page as multisets: of the reference, found, and read where the page has none (so one
 misread move counts as one lost and one too many). A piece's letter and its figurine count as the same. Results go to
@@ -43,6 +44,14 @@ PICKS = ("dense", "lot")
 PER_BOOK = 4
 SEED = 20261231
 BOOKS = {name: (file, pages) for name, file, pages in sinais.SETS["todos"]}
+# Books no rule was written on, read once, for the last test (part of the file's name, language).
+FINAL_BOOKS = {
+    "CemFinais": ("100 Finais  Que Voce", "pt"), "Important": ("300_Most_Important_Chess_Positions", "en"),
+    "Construa": ("Construa Seu Xadrez 1", "pt"), "ExtraPawn": ("Converting An Extra Pawn", "en"),
+    "NoEstudies": ("No estudies aperturas", "es"), "LondonFiles": ("The_London_Files", "en"),
+    "Najdorf": ("The Najdorf Bg5 Revisited. Volume 1", "en"),
+}
+FINAL_SPAN = (60, 110)
 # Books printed with letters, in descriptive or in Cyrillic notation (part of the file's name, Tesseract's language).
 LETTER_BOOKS = {
     "Brinckmann": "deu", "Gunderam": "deu", "Gutmayer": "deu", "Estrin": "deu", "1937 Kemeri": "deu",
@@ -127,7 +136,10 @@ def drawn_by_lot(src, name: str, without: list[int]) -> list[int]:
 
 def draw(name: str) -> None:
     """The digital pages of a book and the same as pictures, clean and spoiled."""
-    file, span = BOOKS[name]
+    if name in FINAL_BOOKS:
+        file, span = next(f.name for f in sinais.LIBRARY.glob("*.pdf") if FINAL_BOOKS[name][0] in f.name), FINAL_SPAN
+    else:
+        file, span = BOOKS[name]
     folder = OUT / "pages"
     folder.mkdir(parents=True, exist_ok=True)
     src = pymupdf.open(sinais.LIBRARY / file)
@@ -161,10 +173,11 @@ def read(name: str, pick: str, state: str, label: str) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     _copies_in(folder)
     pages, t0 = OUT / "pages", time.monotonic()
-    copy = textocr.searchable(pages / f"{name}_{pick}_{state}.pdf", "en")
+    lang = FINAL_BOOKS.get(name, ("", "en"))[1]
+    copy = textocr.searchable(pages / f"{name}_{pick}_{state}.pdf", lang)
     seconds = time.monotonic() - t0
     want, got = page_texts(pages / f"{name}_{pick}_digital.pdf"), page_texts(copy)
-    rows = [{"book": name, "page": p, "counts": compare(want[p], got.get(p, "")), "got": got.get(p, "")}
+    rows = [{"book": name, "page": p, "counts": compare(want[p], got.get(p, ""), lang), "got": got.get(p, "")}
             for p in sorted(want)]
     (folder / f"{name}_{pick}_{state}.json").write_text(
         json.dumps({"seconds": seconds / len(rows), "rows": rows}, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -258,10 +271,10 @@ def sheets() -> None:
         print(name, sorted(some), flush=True)
 
 
-def gold(label: str) -> None:
+def gold(label: str, sealed: bool = False) -> None:
     """Real scans against bench/data/local/ocr/<name>.json: {"pdf": "<part of the file's name>", "lang": "en",
     "pages": {"<page, 1-based>": "<its moves, numbers and signs, in the page's order>"}, "sealed": [<pages kept for the
-    last test>]}. Only the pages not sealed are read."""
+    last test>]}. Only the pages not sealed are read, or only those with ``sealed``: once, in the last test."""
     files = sorted(GOLD.glob("*.json"))
     if not files:
         print(f"no transcribed page in {GOLD}")
@@ -270,7 +283,7 @@ def gold(label: str) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     for f in files:
         told = json.loads(f.read_text(encoding="utf-8"))
-        pages = [p for p, text in told["pages"].items() if text and int(p) not in told.get("sealed", [])]
+        pages = [p for p, text in told["pages"].items() if text and (int(p) in told.get("sealed", [])) == sealed]
         if not pages:
             print(f"{f.stem}: not transcribed yet")
             continue
@@ -299,18 +312,20 @@ def main() -> None:
     ap.add_argument("--state", choices=STATES, nargs="+", default=list(STATES))
     ap.add_argument("--pick", choices=PICKS, nargs="+", default=list(PICKS))
     ap.add_argument("--pages", type=int, default=10, help="strays: pages of each book")
+    ap.add_argument("--final", action="store_true",
+                    help="the books and the sealed pages kept for the last test, which are read once")
     a = ap.parse_args()
     if a.what == "table":
         table(a.label, a.against)
     elif a.what == "sheets":
         sheets()
     elif a.what == "gold":
-        gold(a.label)
+        gold(a.label, a.final)
     elif a.what == "strays":
         for part in a.books or LETTER_BOOKS:
             strays(part, a.label, a.pages)
     else:
-        for name in a.books or BOOKS:
+        for name in a.books or (FINAL_BOOKS if a.final else BOOKS):
             if a.what == "draw":
                 draw(name)
             else:

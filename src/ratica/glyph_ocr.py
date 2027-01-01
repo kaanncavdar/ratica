@@ -68,10 +68,11 @@ WORD_SURE = 0.9  # every glyph of a word read again must be at least this sure
 # ("l" or "I" for 1, "S" for 5, "é" for 6) where a move's square ends ("Rxfl", "bS.", "dé", "Bal" for ♖a1).
 SHORT = 8
 DOUBTED = 80
-# What a book prints its pieces with: told from the share of its words with a square whose piece is surely a figurine,
-# on ``ENOUGH`` such words at least. Books of figurines measured 0.5 and more, books of letters 0.
+# What a book prints its pieces with: told from the share of its words with a square whose piece is a figurine, seen
+# surely or less surely (the network doubts all those of a drawing it does not know), on ``ENOUGH`` such words at least.
+# Books of figurines measured 0.38 and more, books of letters 0.04 at most.
 FIGURINE, LETTERS = "figurine", "letters"
-MANY, FEW, ENOUGH = 0.3, 0.02, 30
+MANY, FEW, ENOUGH = 0.3, 0.1, 30
 CYRILLIC_LANGS = ("rus", "ukr", "bul")
 # The Latin letters the network writes for Cyrillic pieces drawn the same ("Cc8" for the bishop "Сc8").
 CYRILLIC = {"K": "К", "C": "С", "T": "Т", "O": "О"}
@@ -881,7 +882,8 @@ def family(pages: list[tuple[str, np.ndarray]], model: GlyphClassifier) -> str:
     seen = squares = 0
     for hocr, gray in pages:
         words = _hocr_words(hocr)
-        seen += len(_figurines_seen(words, gray, model)[0])
+        sure, likely = _figurines_seen(words, gray, model)
+        seen += len(sure) + len(likely)
         squares += sum(bool(SQUARE.search(w.text)) for w in words)
     if squares < ENOUGH:
         return ""

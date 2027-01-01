@@ -34,6 +34,7 @@ All modules live in `src/ratica/`.
 | `copies.py`, `layers.py`, `reread.py` | The copies of scanned books and the translations that use them; taking a poor text layer off a copy; the trial that tells whether a scan is worth reading again. | PyMuPDF, numpy |
 | `retyped.py` | Scans set again in type cut from them (Acrobat's ClearScan), once the reader asks for a new reading: the words read are kept in the copy, and `extract.py` puts their moves in the place of the garbled ones, with the page's own prose, sizes and places. Bold is told from how thick the words are drawn. | PyMuPDF, numpy |
 | `textocr.py`, `scanned.py`, `glyph_ocr.py`, `picturetext.py` | Scanned pages read with Tesseract (figurines and signs with ChessVisionOFF's glyph classifier), scans with an OCR layer already, and titles drawn as pictures. | Tesseract, PyMuPDF |
+| `scores.py` | Games that old books print in columns (number, White, Black, often in two blocks side by side): on a scanned page their rows are put together again and read as one text, the left block first. | – |
 | `contents.py` | Tables of contents and indexes: one entry a line, the title translated, the page number kept. | PyMuPDF |
 | `hardware.py`, `install.py`, `tune.py` | Probe the GPU, download the matching llama.cpp build and the model (pinned by SHA-256, resumable), and measure how many paragraphs to run at once. | requests, psutil |
 | `layout.py` | Write the translation into the original pages (see below). | PyMuPDF |

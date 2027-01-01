@@ -174,7 +174,9 @@ This fork translates chess books without touching a single move.
   puts back the "!?" that Tesseract misreads: in 12 measured books, 186 of 194 evaluation signs come out right, and
   none is added where the book has none. Figurines are only written in books printed with them: in a book printed with
   letters, or in Cyrillic, the piece stays a letter.
-  `ratica doctor` says whether the model is there.
+  Games that old books print in numbered columns, two side by side, are put back in the order they are read in.
+  `ratica doctor` says whether the model is there. Ratica does not ship the glyph model, and there is nowhere to
+  download it from yet: without it a scan is read by Tesseract alone, its figurines as letters or digits.
 - **Scans with garbled moves**: most OCR programs know no figurines, and leave scans whose text has hardly a whole move.
   The window points such a book out and, if you ask, reads three pages again to compare; only when that reads many more
   moves does it offer to read the book again (`--reread` does the same; `--no-reread` goes back to the scan's own text).
@@ -283,7 +285,7 @@ Ratica is built in the open and help is welcome, especially:
 
 ## Acknowledgements
 
-[llama.cpp](https://github.com/ggml-org/llama.cpp) · [Gemma](https://ai.google.dev/gemma) · [PyMuPDF](https://github.com/pymupdf/PyMuPDF) · [Noto fonts](https://fonts.google.com/noto) · [FLORES-200](https://github.com/facebookresearch/flores) · [PySide6](https://doc.qt.io/qtforpython-6/)
+[llama.cpp](https://github.com/ggml-org/llama.cpp) · [Gemma](https://ai.google.dev/gemma) · [PyMuPDF](https://github.com/pymupdf/PyMuPDF) · [Noto fonts](https://fonts.google.com/noto) · [FLORES-200](https://github.com/facebookresearch/flores) · [Tesseract](https://github.com/tesseract-ocr/tesseract) · [python-chess](https://github.com/niklasf/python-chess) · [PySide6](https://doc.qt.io/qtforpython-6/)
 
 ## License
 

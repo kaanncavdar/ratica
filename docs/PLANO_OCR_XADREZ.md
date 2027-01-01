@@ -403,9 +403,38 @@ senão: lance a lance, troca o malformado de a pelo bem formado de b na mesma ca
 - **Fazer**: `ratica fonts` diz o que está instalado e o que falta; README, `docs/ARCHITECTURE.md`, traduções da janela, créditos; leitura única dos livros de teste.
 - **Portão**: publicar os números como saírem. Se o teste final perder lances ou sinais para a versão anterior, a etapa não é publicada.
 
+**Feito em 01/01/2027.** `bench/ocr.py draw|read|gold --final`; "antes" é a versão anterior ao P2 (`e12a936`). Nos sete
+livros, 56 páginas digitais desenhadas como scan (4 densas e 4 por sorteio de cada um); no gabarito, as 8 folhas fechadas.
+
+| Lances | antes | primeira leitura | com a correção abaixo |
+|---|---|---|---|
+| 7 livros, página nítida | 1782/1967 (90,6%) | 1752 (89,1%) | 1810 (92,0%) |
+| 7 livros, página degradada | 1484/1967 (75,4%) | 1536 (78,1%) | 1605 (81,6%) |
+| 8 folhas fechadas do gabarito | 875/936 (93,5%), 36 a mais | 897 (95,8%), 25 a mais | 897 (95,8%), 25 a mais |
+
+- **A primeira leitura não passou no portão**: *300 Most Important Chess Positions* perdia 33 lances na página nítida. O P2
+  o tomava por livro de letras, porque a rede duvida de todas as figurinas do desenho dele (nenhuma com 0,98). A família
+  passou a contar também as vistas com 0,5 ou mais, com os cortes em 0,3 e 0,1: livros de letras medem até 0,04, e os de
+  figurina 0,38 ou mais. Depois disso nenhum dos sete perde lance, número, sinal ou marca, e o portão do P2 foi repetido:
+  zero figurina em 100 páginas de 10 livros de letras.
+- **Por isso a última coluna não é mais um teste cego**: a correção foi feita olhando esse livro. Os outros seis e as folhas
+  fechadas não entraram na regra, mas já foram lidos; um próximo teste final pede livros novos.
+- O número para livro novo de figurina, em scan real, é o das folhas fechadas: 95,8%, abaixo dos 97,6% das abertas.
+  *Vishy* segue o pior (26/35), sem mudança.
+- O gabarito foi transcrito pelo Claude olhando as imagens, não por uma pessoa.
+
 ## 6. Trilha à parte: partida em colunas
 
 - Livros antigos (Bachmann 1899) imprimem os lances em blocos numerados lado a lado, e o Tesseract os lê fora de ordem. Reconhecer números em sequência na mesma margem e remontar número, brancas e pretas; `34. ......` vira "sem lance das brancas". Sem isso, a legalidade não acompanha essas partidas.
+
+**Feito em 01/01/2027** (`scores.py`, chamado por `extract.py` nas páginas escaneadas). Cada coluna vira um bloco, na ordem
+de leitura, e não se junta à prosa vizinha; nenhum número ou lance é corrigido. Em 10 páginas de Bachmann os blocos caem de
+445 para cerca de 160. Em 30 páginas de cada livro escaneado da biblioteca, só marcou partidas de verdade (Brinckmann,
+Kemeri, Болеславский, Mieses, Kmoch, Gutmayer) e nada nos outros nove. Resta: uma linha da ponta cujo número foi mal lido
+pode ficar de fora, e uma nota curta ao lado do lance pode entrar na linha dele.
+A legalidade também não acompanhava a notação longa: lia o `0-0` das pretas como número de lance e não sabia consertar
+`Ba4-b8` em `Ba4-b3`. Corrigido; em 12 livros digitais ela segue mais lances (12.099 → 14.556), e os suspeitos falsos ficam
+em 0,1% (11 → 15).
 
 **Sinais fora do lance**: `src/ratica/glyph_images.py` já lê pela forma os sinais que são imagem pequena, com a mesma tabela de barras do `symbols.ts` do ruru-chess. Nada a trazer.
 

@@ -41,6 +41,14 @@ def test_the_letters_are_those_of_the_book():
     assert _found(game.replace("Bb5", "Bh5"), source="pt") == [("Bh5", "Bb5")]
 
 
+def test_moves_written_with_the_square_they_start_from_are_followed():
+    game = ("1. e2-e4 e7-e5 2. Ng1-f3 Nb8-c6 3. Bf1-b5 a7-a6 4. Bb5-a4 Ng8-f6 5. 0-0 Bf8-e7 6. Rf1-e1 b7-b5 "
+            "7. Ba4-b3 d7-d6 8. c2-c3 0-0 9. h2-h3 Nc6-a5 10. Bb3-c2 c7-c5 11. d2-d4 Qd8-c7")
+    assert legality._suspects(_book(game), "en") == ([], 22)
+    assert _found(game.replace("Ba4-b3", "Ba4-b8")) == [("Ba4-b8", "Ba4-b3")]
+    assert _found(game.replace("h2-h3", "h2-b3")) == [("h2-b3", "h2-h3")]
+
+
 def test_a_move_is_left_alone_when_nothing_after_it_confirms():
     assert _found("1.e4 e5 2.♘f3 ♘c6 3.♗h5 and White is better.") == []
 

@@ -19,7 +19,7 @@ from statistics import median
 import pymupdf
 
 from . import (chessfonts, contents, frames, glyph_images, layers, notation, pictures, picturetext, positions, retyped, scanned,
-               sideways, styles)
+               scores, sideways, styles)
 from . import textocr, titles
 from .docmodel import LABEL, Block, Book, Part
 
@@ -1428,6 +1428,11 @@ def _text_entries(b, at: _Page, symbolic, shapes, figurines, chessbase, words):
     if not spans:
         return
     base = _base_entry(b, at, spans)
+    if b.get("score"):  # a game set in columns: its rows are one text (``scores``)
+        entry = _segment_entry(lines, "", base, [], at, symbolic, shapes, words)
+        entry["part"].score = True
+        yield entry
+        return
     chars = _chars(spans)
     math_spans = _math_spans(spans, symbolic)
     whole = _board_entry(b, at, lines, spans, base, shapes, chars, _chars(math_spans))
@@ -1703,6 +1708,8 @@ def _is_furniture(r, furniture, offsets) -> bool:
 def _continues(prev: Block, cur: Block, scans=frozenset()) -> bool:
     """True when ``cur`` is the rest of a paragraph, or of a list item, that ``prev`` left unfinished (on the next
     page, or in the next column). On scanned pages the sizes only come near: OCR sizes each line to its ink."""
+    if _beside_score(prev, cur):
+        return False
     if not (prev.kind in ("paragraph", "item") and cur.kind == "paragraph" and prev.parts and cur.parts):
         return False
     a, b = prev.parts[-1], cur.parts[0]
@@ -2033,9 +2040,16 @@ def _ocr_paragraphs(blocks: list[Block], scans: set[int], words: Counter | None 
     return out
 
 
+def _beside_score(prev: Block, b: Block) -> bool:
+    """One of the two is a game printed in columns."""
+    return any(part.score for block in (prev, b) for part in block.parts)
+
+
 def _ocr_goes_on(prev: Block, b: Block, scans: set[int]) -> bool:
     """``b`` holds the next line of the paragraph ``prev``, on the same scanned page, and neither is a line of
     moves alone."""
+    if _beside_score(prev, b):
+        return False
     if not (b.page in scans and prev.page == b.page and prev.kind == b.kind == "paragraph"
             and prev.parts and b.parts and not notation.is_notation_only(prev.text)
             and not notation.is_notation_only(b.text)):
@@ -2206,6 +2220,8 @@ def extract(path, picture_text: bool = True) -> Book:
     figurines = chessfonts.lone_piece_fonts(all_spans)
     chessbase = chessfonts.chessbase_fonts(all_spans)
     scans = _scanned_pages(doc)
+    for pno in scans:
+        scores.put_together(page_dicts[pno - 1])
     listed = contents.contents_pages(page_dicts) - scans
     symbolic = _symbolic(page_dicts, listed, chessbase)
     shapes = {**font_shapes(doc), **type3_shapes(doc, page_dicts)}
@@ -2372,7 +2388,7 @@ def _kind(r: dict, heading_sizes: list[float]) -> tuple[str, int]:
     for flag, kind in KINDS:
         if r[flag]:
             return kind, 0
-    if r["size"] in heading_sizes and len(r["text"]) < 200:
+    if r["size"] in heading_sizes and len(r["text"]) < 200 and not r["part"].score:
         return "heading", heading_sizes.index(r["size"]) + 1
     return "paragraph", 0
 

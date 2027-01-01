@@ -584,6 +584,13 @@ def test_what_a_book_prints_its_pieces_with_is_told_from_its_squares(glyph, text
     assert glyph_ocr.family(pages, FakeGlyphs()) == family
 
 
+@pytest.mark.parametrize("figurines, family", [(30, "figurine"), (5, ""), (1, "letters")])
+def test_figurines_of_a_drawing_the_network_doubts_are_figurines_too(figurines, family):
+    words = [("2d4", ["♗", "d", "4"])] * figurines + [("dd4", ["d", "d", "4"])] * (30 - figurines)
+    pages = [_page(words[n:n + 3])[1::-1] for n in range(0, 30, 3)]
+    assert glyph_ocr.family(pages, Doubting(less={"♗": 0.7})) == family
+
+
 def test_the_two_dots_of_a_capture_are_not_an_equals_sign():
     tall = np.full((20, 6), 255, np.uint8)
     assert glyph_ocr._glyph_read(tall, "", "=", 0.95, 0.0)[0] == ":"
