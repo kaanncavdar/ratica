@@ -370,6 +370,36 @@ def test_the_number_of_a_date_or_of_a_sentence_going_on_is_sent_with_it(tmp_path
     assert seen == [src]
 
 
+@pytest.mark.parametrize("src, reply, expected", [
+    ("Black waits (21...Rfc8 is hopeless as well.) and loses.", "As pretas esperam 21...Rfc8 também não dá.) e perdem.",
+     "As pretas esperam (21...Rfc8 também não dá.) e perdem."),
+    # The same move twice: the bracket goes to the one that had it.
+    ("After 9.Nd2 White is fine (9.Nd2 was new).", "Depois de 9.Nd2 as brancas estão bem 9.Nd2 era novo).",
+     "Depois de 9.Nd2 as brancas estão bem (9.Nd2 era novo)."),
+    # Both brackets lost: the variation ends where the next move, or the text, does.
+    ("Better is 30.Kf1! (30.Be3 is hopeless.) 30...Kg7!", "Melhor é 30.Kf1! 30.Be3 é sem esperança. 30...Kg7!",
+     "Melhor é 30.Kf1! (30.Be3 é sem esperança.) 30...Kg7!"),
+    ("After 12.a4 Black waits (12...b4 is worse.)", "Depois de 12.a4 as pretas esperam 12...b4 é pior.",
+     "Depois de 12.a4 as pretas esperam (12...b4 é pior.)"),
+    # The ")" of a label further on does not close the variation.
+    ("Better is 30.Kf1! (30.Be3 loses.) 30...Kg7! b) 30.Kd1 draws.", "Melhor é 30.Kf1! 30.Be3 perde. 30...Kg7! b) 30.Kd1 empata.",
+     "Melhor é 30.Kf1! (30.Be3 perde.) 30...Kg7! b) 30.Kd1 empata."),
+    # It goes on in the next paragraph, which closes it.
+    ("(9.Nd2 was an idea of the late", "9.Nd2 foi uma ideia do falecido", "(9.Nd2 foi uma ideia do falecido"),
+    # Where it ended cannot be told.
+    ("White waits (25...Nxd5 is a blunder) and then plays on.", "As brancas esperam 25...Nxd5 é um erro e seguem.",
+     "As brancas esperam 25...Nxd5 é um erro e seguem."),
+    # Nothing was lost: the model wrote the aside without brackets, or put them elsewhere.
+    ("Black waits (21...Rfc8 is hopeless).", "As pretas esperam (pois 21...Rfc8 não dá).",
+     "As pretas esperam (pois 21...Rfc8 não dá)."),
+])
+def test_the_brackets_of_a_variation_come_back(tmp_path, src, reply, expected):
+    """In 128 books, 1173 paragraphs kept the ")" of a variation and lost its "(", and 807 lost both."""
+    store = JobStore(tmp_path / "job.sqlite")
+    translate_book(make_book(src), store, lambda _: reply)
+    assert store.translations()["b0"] == expected
+
+
 @pytest.mark.parametrize("src, expected", [
     ("(a) 12.Nf3 The knight comes out.", "(a) 12.Nf3 O cavalo sai."),
     # Philidor's notes open with the moves they comment on, then the mark: the model dropped it as well.
