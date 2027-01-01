@@ -18,8 +18,8 @@ from .docmodel import LABEL, Book, letters, text_hash
 from .notation import FIGURINES, is_notation_only, leading, localise
 from .postedit import postedit
 from .terms import terms_in
-from .protect import (book_players, fill_placeholders, is_intact, kept_terms, protect, same_spans,
-                      unprotect, with_placeholders)
+from .protect import (KEEP_CLOSE, book_players, fill_placeholders, is_intact, kept_terms, protect,
+                      same_spans, unprotect, with_placeholders)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS blocks (
@@ -390,9 +390,18 @@ def _quotes_kept(src: str, out: str) -> str:
     return out
 
 
+def _stop_lost(src: str, out: str) -> bool:
+    """"…the pawn on g5." → "…o peão <keep>g5</keep>": the text ends in a move, without its full stop. Not a "!",
+    which would pass for a mark of the move."""
+    if src[-1:] != "." or not out.endswith(KEEP_CLOSE) or out.removesuffix(KEEP_CLOSE)[-1:] in ".!?…)]":
+        return False
+    letters = [c for c in _KEPT.sub("", out) if c.isalpha()]
+    return not letters or ord(letters[-1]) < LETTERS_WITH_STOPS
+
+
 def _ends_kept(src: str, out: str) -> str:
     # "Tablas." → "Empate": a short text loses its full stop; "(rodeo)" → "flanqueamento": its brackets.
-    if src[-1:] in ".!?" and out[-1].isalnum() and ord(out[-1]) < LETTERS_WITH_STOPS:
+    if src[-1:] in ".!?" and out[-1].isalnum() and ord(out[-1]) < LETTERS_WITH_STOPS or _stop_lost(src, out):
         out = out + src[-1]
     if _enclosed(src) and out[0] not in (src[0], WIDE.get(src[0])):
         out = src[0] + out + src[-1]
