@@ -306,7 +306,7 @@ class CorrectionsDialog(QDialog):
         QShortcut(QKeySequence("Ctrl+H"), self, activated=self.open_replace)
         self.refilter()
         self.editor.setFocus()
-        if book.scanned_pages:
+        if book.ocr_pages:
             self.filter.addItem(tr("Suspect moves (looking…)"), SUSPECT)
             self.filter.setItemData(self.filter.count() - 1, tr("Moves of scanned pages that cannot be played where "
                                     "they stand, most of them misread by the OCR"), Qt.ItemDataRole.ToolTipRole)

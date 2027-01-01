@@ -112,6 +112,11 @@ def _key(font: str) -> str:
     return re.sub(r"[^a-z0-9]", "", _SUBSET.sub("", font).lower())
 
 
+def is_clearscan_font(font: str) -> bool:
+    """A font that Acrobat's ClearScan cut from a scan ("Fd708303")."""
+    return bool(_CLEARSCAN.match(_key(font)))
+
+
 def figurine_table(font: str) -> dict | None:
     key = _key(font)
     return next((table for part, table in _FONT_TABLES if part in key), None)
@@ -152,7 +157,7 @@ def lone_piece_fonts(spans) -> set[str]:
 # "…" (Δ) is left out: it is also the ellipsis of "19…h5", which bold fonts set alone ("d2+ 8 …").
 SIGN_CODES = "²³µ™„©ƒ‚÷¹‰"
 _CODED = re.compile(rf"^[KQRBN{SIGN_CODES}°±+\-–−=#!?\d\s]+$")
-_AFTER_MOVE = re.compile(r"(?:[a-h][1-8]|[O0]-[O0](?:-[O0])?)[+#†!?]*\s*$")
+_AFTER_MOVE = re.compile(r"(?:[a-h][1-8]|[O0][-–—−][O0](?:[-–—−][O0])?)[+#†!?]*\s*$")
 CODED_SHARE = 0.95
 MIN_SIGNS = 3
 

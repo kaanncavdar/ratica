@@ -18,7 +18,8 @@ from statistics import median
 
 import pymupdf
 
-from . import chessfonts, contents, frames, glyph_images, notation, pictures, picturetext, positions, scanned, sideways, styles
+from . import (chessfonts, contents, frames, glyph_images, layers, notation, pictures, picturetext, positions, retyped, scanned,
+               sideways, styles)
 from . import textocr, titles
 from .docmodel import LABEL, Block, Book, Part
 
@@ -341,8 +342,8 @@ def _book_keeps_hyphen(a: str, b: str, words: Counter) -> bool:
     return (words[a] > 0 and words[b] > 0) or (len(a) > 4 and a.endswith("ly") and words[b] > 0)
 
 
-CASTLING_BROKEN = re.compile(r"(?<!\S)(?:\d+\.(?:\.\.)?)?[O0](?:-[O0])?-$")  # "12.0-0-" at the end of a line …
-CASTLING_REST = re.compile(r"[O0](?:-[O0])?(?![\w-])")  # … and the "0" or "0-0" that ends it on the next
+CASTLING_BROKEN = re.compile(r"(?<!\S)(?:\d+\.(?:\.\.)?)?[O0](?:[-–—−][O0])?[-–—−]$")  # "12.0-0-" ends a line …
+CASTLING_REST = re.compile(r"[O0](?:[-–—−][O0])?(?![\w–—−-])")  # … and the "0" or "0-0" that ends it on the next
 
 
 FIGURINES = "♔♕♖♗♘♙♚♛♜♝♞♟"
@@ -377,8 +378,9 @@ def _join_lines(lines: list[str], words: Counter | None = None) -> str:
         if not line:
             continue
         line = " ".join(line.split())  # runs of blanks used for positioning become one space
-        if text.endswith("-") and (line[:1].islower() or _capital_after_hyphen(text, line)
-                                   or CASTLING_BROKEN.search(text) and CASTLING_REST.match(line)):
+        if CASTLING_BROKEN.search(text) and CASTLING_REST.match(line):
+            text += line
+        elif text.endswith("-") and (line[:1].islower() or _capital_after_hyphen(text, line)):
             text = join_broken(text, line, words)  # a word hyphenated at the line end, or a compound
         else:
             text = f"{text} {line}" if text else line
@@ -2199,7 +2201,7 @@ def extract(path, picture_text: bool = True) -> Book:
     """``picture_text``: read the text drawn inside pictures too (``picturetext``), with Tesseract."""
     path = Path(path)
     doc = pymupdf.open(path)
-    page_dicts, turned = _page_dicts(doc)
+    page_dicts, turned, read_again = _page_dicts(doc)
     all_spans = _all_spans(page_dicts)
     figurines = chessfonts.lone_piece_fonts(all_spans)
     chessbase = chessfonts.chessbase_fonts(all_spans)
@@ -2216,7 +2218,7 @@ def extract(path, picture_text: bool = True) -> Book:
     _rejoin_split_words(blocks, words)
     _find_runs(blocks)
     book = Book(source=str(path), title=_title(doc, blocks, path), author=_author(doc), blocks=blocks, scanned_pages=scans,
-                contents_pages=listed, sideways=turned)
+                contents_pages=listed, sideways=turned, retyped_pages=read_again)
     titles.mark(book, _bookmarks(path))
     meta = doc.metadata or {}
     book.warnings += [*_scan_warnings(blocks, scans), *_source_warnings(doc, blocks, meta),
@@ -2268,14 +2270,17 @@ def _drop_doubled(content):
     content["blocks"] = [b for b in content["blocks"] if b.get("lines", True)]
 
 
-def _page_dicts(doc) -> tuple[list[dict], dict[int, int]]:
-    """What each page of ``doc`` holds, and the pages found lying on their side, which are upright in ``doc`` from
-    here on (``sideways``)."""
+def _page_dicts(doc) -> tuple[list[dict], dict[int, int], set[int]]:
+    """What each page of ``doc`` holds, the pages found lying on their side, which are upright in ``doc`` from here on
+    (``sideways``), and those whose moves were read again (``retyped``)."""
     page_dicts = [page.get_text("dict", sort=True) for page in doc]
     turned = sideways.found(page_dicts)
     sideways.turn(doc, turned)
     for pno in turned:
         page_dicts[pno - 1] = doc[pno - 1].get_text("dict", sort=True)
+    words = {i: words for i, words in retyped.read_again(doc, textocr.reading(doc)).items() if i + 1 not in turned}
+    for i, content in retyped.put_right(doc, words, layers.book_words(doc, list(words))).items():
+        page_dicts[i] = content
     for page, content in zip(doc, page_dicts, strict=True):
         drop_annotation_text(page, content)
         _plain_hyphens(content)
@@ -2283,7 +2288,7 @@ def _page_dicts(doc) -> tuple[list[dict], dict[int, int]]:
     known = {}  # figurines and signs drawn as pictures inside the text become characters again
     for content in page_dicts:
         glyph_images.put_in_lines(content, glyph_images.glyphs_in(content, known))
-    return page_dicts, turned
+    return page_dicts, turned, {i + 1 for i in words}
 
 
 def _all_spans(page_dicts) -> list[tuple[str, str]]:

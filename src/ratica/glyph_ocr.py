@@ -112,7 +112,7 @@ ZUGZWANG = "⨀"  # a ring with a dot in its middle, which the network takes for
 STACKS = {("=", "∞"): "⯹", ("∞", "="): "=∞"}
 CLOSING = ".,;:)]"  # punctuation that may close a move
 # The end of a move: its last square, or castling.
-MOVE_END = re.compile(r"[a-h][1-8]|[O0o]-[O0o](?:-[O0o])?")
+MOVE_END = re.compile(r"[a-h][1-8]|[O0o][-–—−][O0o](?:[-–—−][O0o])?")
 
 # A word that can be a move: its number ("12." or "12..."), then the glyph that may be a piece, then the rest.
 MOVE_WORD = re.compile(r"^(\d+\.(?:\.\.)?)?([^a-z\s])(\S+)?$")
@@ -551,8 +551,8 @@ def _corrected(text: str, at: int, figurine: str) -> str:
 
 
 def _end_key(move_end: str) -> str:
-    """A move's end as both readings may spell it: "C5" is "c5", "0-0" is "O-O"."""
-    return move_end.lower().replace("0", "o")
+    """A move's end as both readings may spell it: "C5" is "c5", "0-0" is "O-O", and so is "0—0"."""
+    return re.sub("[–—−]", "-", move_end.lower().replace("0", "o"))
 
 
 def _marks_kept(reading: str, text: str) -> str:
@@ -832,6 +832,22 @@ def fix_figurines(layer: bytes, hocr: str, gray: np.ndarray, model: GlyphClassif
     if not new_text:
         return layer, 0
     return _patched(layer, words, new_text)
+
+
+def words_as_read(hocr: str, gray: np.ndarray, model: GlyphClassifier, book: Print = Print()
+                  ) -> tuple[list[tuple[tuple[int, int, int, int], str]], int]:
+    """The words of the page as ``fix_figurines`` writes them, each with its box in pixels of ``gray`` (two that are one
+    move in one box), and how many changed."""
+    words, out = _hocr_words(hocr), []
+    new_text = corrected_words(words, gray, model, book)
+    for i, word in enumerate(words):
+        text = new_text.get(i, word.text)
+        if text:
+            out.append((word.box, text))
+        elif out and i in new_text:  # the rest of the move before it
+            (x0, y0, x1, y1), move = out[-1]
+            out[-1] = (min(x0, word.box[0]), min(y0, word.box[1]), max(x1, word.box[2]), max(y1, word.box[3])), move
+    return out, len(new_text)
 
 
 def corrected_words(words: list[Word], gray: np.ndarray, model: GlyphClassifier, book: Print = Print()

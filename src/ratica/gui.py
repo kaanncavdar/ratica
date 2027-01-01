@@ -452,7 +452,7 @@ class MainWindow(QMainWindow):
     def _on_language(self):
         """Another language was chosen: its translation may have been made from another copy of a scanned book."""
         self._refresh()
-        if self.book is None or self.busy or not self.book.scanned_pages or not self._done_ids():
+        if self.book is None or self.busy or not self._done_ids():
             return
         used = copy_used(self.pdf, self.pdf.parent, self.target())
         if used != copies.key_of(self.book.source) and textocr.ready(self.pdf, used) not in (None, Path(self.book.source)):
@@ -709,10 +709,18 @@ class MainWindow(QMainWindow):
                     reread.LANGUAGE: tr("Tesseract does not have the data of this language: {language}.",
                                         language=tr(LANGUAGES.get(trial.lang, trial.lang)))}[trial.missing]
             return f"{garbled} {lack}", tr("How to install")
-        return " ".join((garbled, tr("Reading it again takes {time} and can be paused. The book comes out typeset "
-                                     "anew, as an EPUB and a new PDF.", time=_fmt_minutes(trial.seconds)),
+        return " ".join((garbled, self._reading_outcome(trial),
                          *([tr("Your corrections of texts that then read otherwise stay in “Correct text…”.")]
                            if self._done_ids() else []))), tr("Read again")
+
+    def _reading_outcome(self, trial) -> str:
+        """How long it takes to read the book again, and what comes of it."""
+        time = _fmt_minutes(trial.seconds)
+        if trial.in_place:
+            return tr("Reading it again takes {time} and can be paused. The pages keep their layout; only the moves, "
+                      "their numbers and signs are put right.", time=time)
+        return tr("Reading it again takes {time} and can be paused. The book comes out typeset anew, as an EPUB and a "
+                  "new PDF.", time=time)
 
     def read_scan(self, pages: int = 0, again: bool = False):
         """Read a scanned book's pages with Tesseract in the background, then open the copy with their text. ``again``:

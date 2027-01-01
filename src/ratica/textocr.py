@@ -13,7 +13,8 @@ a sign), so the warnings say so. The copy is kept in Ratica's data folder and us
 change (see ``copies``). The pages are kept one by one as they are read: a reading that was stopped goes on from there.
 
 A scan that came with a text layer whose moves are garbled can be read again the same way (see ``reread``): in the copy
-the new layer takes the place of the old one.
+the new layer takes the place of the old one. In a scan that Acrobat set anew in type of its own (``retyped``) the
+letters seen are the text, which stays: the words read are kept in the copy, for ``extract`` to correct its moves with.
 
 Why Tesseract and not ChessVisionOFF's own text reader: on the scanned books measured, Tesseract read the prose
 better and twice as fast, and it needs no model of its own nor torch.
@@ -31,7 +32,7 @@ from pathlib import Path
 import numpy as np
 import pymupdf
 
-from . import copies, diagram_ocr, glyph_ocr, layers, scanned
+from . import copies, diagram_ocr, glyph_ocr, layers, retyped, scanned
 from .detect import detect_language
 
 DPI = 300
@@ -42,7 +43,7 @@ BOARD_CONTRAST = 0.03  # a board's squares alternate; prose in a dense block doe
 MIN_PAGES = 2  # a picture over a page or two (a cover, a photograph) does not make the book a scan …
 MIN_SHARE = 0.1  # … nor pictures over less than this share of its pages
 SAMPLE_PAGES = 3  # pages read first, to tell the book's language and what its pieces are printed with
-VERSION = 9  # of the copy: a new version reads the books again
+VERSION = 10  # of the copy: a new version reads the books again
 LATIN_SURE = 70  # Tesseract's mean certainty (of 100) under which pages read in English may be in Cyrillic
 MORE_SURE = 10  # … which they are when read in Russian it is surer by this much
 MAX_PIXELS = 50_000_000  # a page drawn larger than this (an A2 sheet at DPI has 35 million) is drawn at a lower dpi
@@ -299,6 +300,12 @@ def survey(exe, doc, pages: list[int], installed: set[str], source: str | None =
     return glyph_ocr.Print(glyph_ocr.family(sample, glyphs) if glyphs is not None else "", lang)
 
 
+def replaceable(doc, pages=None) -> list[int]:
+    """The scanned pages (0-based), of ``pages`` if given, whose text an OCR program wrote and another reading may take
+    the place of (``layers``) or correct (``retyped``)."""
+    return sorted({*layers.layered_pages(doc, pages), *retyped.pages(doc, pages)})
+
+
 def cache_path(pdf: Path) -> Path:
     """Where the copy of ``pdf`` with a text layer is kept: under its own name, in a folder named after the
     file's place, size and time of change, and the glyph model's (a model put in later reads the book again)."""
@@ -376,20 +383,23 @@ def searchable(pdf, source: str | None = None, on_progress=None, should_stop=Non
         return None
     with pymupdf.open(pdf) as doc:
         layered = layers.layered_pages(doc) if _reread(pdf) else []
-        pages = sorted({*unread_pages(doc), *layered})
+        typed = retyped.pages(doc) if _reread(pdf) else []
+        pages = sorted({*unread_pages(doc), *layered, *typed})
         if not pages:
             return None
         glyphs = glyph_ocr.load()
         out = current_path(pdf, source)
         kept = _Kept(pdf, out.parent, source)
         book = kept.book() or survey(exe, doc, pages, installed, source, glyphs)
-        failed = _read_pages(exe, doc, pages, book, glyphs, kept, on_progress, should_stop)
+        failed = _read_pages(exe, doc, pages, book, glyphs, kept, on_progress, should_stop, frozenset(typed))
         if failed is None:
             return None
         read = [i for i in pages if i not in failed]
-        boards, changed = _lay_over(doc, read, kept, layers.book_words(doc, layered))
+        boards, changed = _lay_over(doc, [i for i in read if i not in typed], kept, layers.book_words(doc, layered))
+        words = {} if book.letters else {str(i): kept.words(i) for i in read if i in typed}
         info = {"unidade": "pt", "ocr": "tesseract", "lingua": book.lang, "familia": book.family, "lidas": read,
-                "falharam": failed, "figurinhas": changed, "glifos": glyphs is not None, "paginas": boards}
+                "falharam": failed, "figurinhas": changed, "glifos": glyphs is not None, "paginas": boards,
+                retyped.READ: words}
         _save_copy(doc, out, info)
     if not failed:
         kept.clear()
@@ -429,15 +439,19 @@ class _Kept:
     def has(self, i: int) -> bool:
         return (self.folder / f"{i}.json").is_file() and (self.folder / f"{i}.pdf").is_file()
 
-    def put(self, i: int, layer: bytes, boards: list[pymupdf.Rect], changed: int):
+    def put(self, i: int, layer: bytes, boards: list[pymupdf.Rect], changed: int, words: list[list] = ()):
         copies.write_whole(self.folder / f"{i}.pdf", layer)
         boxes = [{"bbox": [round(v, 2) for v in r]} for r in boards]
-        told = {"boxes": boxes, "changed": changed}
+        told = {"boxes": boxes, "changed": changed, "words": words}
         copies.write_whole(self.folder / f"{i}.json", json.dumps(told).encode())  # last: the page is whole
 
     def get(self, i: int) -> tuple[bytes, list[dict], int]:
         told = json.loads((self.folder / f"{i}.json").read_text(encoding="utf-8"))
         return (self.folder / f"{i}.pdf").read_bytes(), told["boxes"], told["changed"]
+
+    def words(self, i: int) -> list[list]:
+        """The words read on a page that keeps its text, with their places (``retyped.in_points``)."""
+        return json.loads((self.folder / f"{i}.json").read_text(encoding="utf-8"))["words"]
 
     def clear(self):
         shutil.rmtree(self.folder, ignore_errors=True)
@@ -462,9 +476,9 @@ def _lay_over(doc, pages: list[int], kept: _Kept, known: set[str]) -> tuple[dict
     return boxes, changed
 
 
-def _read_pages(exe, doc, pages: list[int], book: glyph_ocr.Print, glyphs, kept: _Kept, on_progress, should_stop
-                ) -> list[int] | None:
-    """Every page not in ``kept`` yet read into it. The pages that could not be read; None when ``should_stop`` said
+def _read_pages(exe, doc, pages: list[int], book: glyph_ocr.Print, glyphs, kept: _Kept, on_progress, should_stop,
+                typed: frozenset[int] = frozenset()) -> list[int] | None:
+    """Every page not in ``kept`` yet read into it, and the words of the ``typed`` ones, whose text stays. The pages that could not be read; None when ``should_stop`` said
     so. When none can be read, the first one's error is raised."""
     todo = [i for i in pages if not kept.has(i)]
     done, failed, error = len(pages) - len(todo), [], None
@@ -484,10 +498,14 @@ def _read_pages(exe, doc, pages: list[int], book: glyph_ocr.Print, glyphs, kept:
             if _stopped(pool, should_stop):
                 return None
             i, boards, page = begun.popleft()
-            picture, changed = Path(tmp) / f"p{i}.png", 0
+            picture, changed, words = Path(tmp) / f"p{i}.png", 0, []
             try:
                 layer, hocr = page.result()
-                if glyphs is not None:  # the figurines Tesseract cannot read, from ChessVisionOFF's glyph model
+                if i in typed and glyphs is not None:
+                    gray = _png_gray(picture)
+                    found, changed = glyph_ocr.words_as_read(hocr, gray, glyphs, book)
+                    words = retyped.in_points(found, gray, doc[i])
+                elif glyphs is not None:  # the figurines Tesseract cannot read, from ChessVisionOFF's glyph model
                     layer, changed = glyph_ocr.fix_figurines(layer, hocr, _png_gray(picture), glyphs, book)
             except (subprocess.SubprocessError, OSError, RuntimeError, ValueError, MemoryError) as e:
                 failed.append(i)
@@ -495,7 +513,7 @@ def _read_pages(exe, doc, pages: list[int], book: glyph_ocr.Print, glyphs, kept:
             else:
                 if not kept.folder.is_dir():
                     kept.start(book)
-                kept.put(i, layer, boards, changed)
+                kept.put(i, layer, boards, changed, words)
             for file in Path(tmp).glob(f"p{i}.*"):
                 file.unlink(missing_ok=True)
             done += 1
@@ -577,7 +595,7 @@ def pending(pdf, used: str = "") -> int:
     if find_tesseract() is None or _ready(pdf, None, used) is not None:
         return 0
     with pymupdf.open(pdf) as doc:
-        return len({*unread_pages(doc), *(layers.layered_pages(doc) if _reread(pdf) else ())})
+        return len({*unread_pages(doc), *(replaceable(doc) if _reread(pdf) else ())})
 
 
 def left_unread(pdf, text_pdf) -> bool:

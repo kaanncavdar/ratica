@@ -203,6 +203,7 @@
   "Tesseract does not have the data of this language: {language}.": "O Tesseract não tem os dados deste idioma: {language}.",
   "How to install": "Como instalar",
   "Reading it again takes {time} and can be paused. The book comes out typeset anew, as an EPUB and a new PDF.": "Reler leva {time} e pode ser pausado. O livro sai montado de novo, em EPUB e em um PDF novo.",
+  "Reading it again takes {time} and can be paused. The pages keep their layout; only the moves, their numbers and signs are put right.": "Reler leva {time} e pode ser pausado. As páginas mantêm o leiaute; só os lances, seus números e sinais são corrigidos.",
   "Read again": "Reler",
   "Reading the pages of this scanned book with Tesseract (the result is kept)…": "Lendo as páginas deste livro escaneado com o Tesseract (o resultado fica guardado)…",
   "Pausing after the pages in progress…": "Pausando ao terminar as páginas em andamento…",

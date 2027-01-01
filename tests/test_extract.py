@@ -618,6 +618,7 @@ def test_castling_broken_at_the_line_end_is_joined():
     assert _join_lines(["13.♘xe4 0-0-", "0 and Black is fine."]) == "13.♘xe4 0-0-0 and Black is fine."
     assert _join_lines(["12.♗d3 0-", "0-0 wins."]) == "12.♗d3 0-0-0 wins."
     assert _join_lines(["after 8.0-", "0 White"]) == "after 8.0-0 White"
+    assert _join_lines(["after 8.0—", "0 White"]) == "after 8.0—0 White"
 
 
 def test_a_hyphen_before_a_capital_at_the_line_end_stays_without_a_space():
