@@ -181,6 +181,28 @@ Portão do P8, ponto a ponto:
 - Euwe: texto idêntico. Schiller: a releitura não é oferecida, e o livro fica como está.
 - Resto conhecido: onde a releitura também erra, fica o texto antigo (`22 •• ..:.Xc4!`), e sobra algum ruído (`-H—`).
 
+**Gabarito, 01/01/2027** (ramo `ocr-gabarito`): com as páginas transcritas, medida a leitura das 16 abertas; as 8 fechadas
+seguem para o teste final. As páginas são redesenhadas como scan e relidas. Três mudanças: depois da coluna de uma casa,
+"l" é 1 e "S" é 5 (`♖xcl`, `♗bS+`); a figurina já vista e os dois-pontos que fecham a palavra podem ser lidos com menos
+certeza; e a peça da captura que ficou numa palavra à parte (`4 :b6`) volta ao lance.
+
+| Livro | lances antes | depois | |
+|---|---|---|---|
+| Aagaard | 71/72 | 72/72 | 100% |
+| Yusupov 4 | 230/235 | 233/235 | 99,1% |
+| *Secrets* | 172/175 | 172/175 | 98,3% |
+| Burgess | 259/285 | 279/285 | 97,9% |
+| Karpov 1 | 625/642 | 628/642 | 97,8% |
+| Flores Rios | 151/159 | 153/159 | 96,2% |
+| Gallagher | 98/119 | 113/119 | 95,0% |
+| *Vishy* | 60/67 | 62/67 | 92,5% |
+| **Soma** | **1666/1754 (95,0%)** | **1712/1754 (97,6%)** | a mais: 29 → 24 |
+
+- As regras foram feitas olhando estas páginas: o número que vale para livro novo é o das fechadas.
+- P7: falta *Vishy* para os 95% pedidos (67 lances em 2 páginas; o plano já previa folhas a mais). Segue desligado por padrão.
+- G3: três livros seguem abaixo de 97%, então a primeira condição vale; falta medir a do P12.
+- Resta: a dama de Gallagher lida como rei, e as setas e ∆ de Karpov 1.
+
 Um PR por linha. "Precisa de" é a dependência real; o que não depende pode andar junto.
 
 | Passo | O que entrega | Precisa de |
