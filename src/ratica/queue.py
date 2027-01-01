@@ -53,6 +53,14 @@ CREATE TABLE IF NOT EXISTS phrases (
     PRIMARY KEY (hash, phrase)
 );
 -- The settings the translations were made with (source language, glossary, model), one row each.
+-- The corrections of texts that the book no longer has (it was read again, and reads otherwise there): offered for the
+-- text now in their place.
+CREATE TABLE IF NOT EXISTS corrected (
+    hash TEXT PRIMARY KEY,
+    src TEXT NOT NULL,
+    out TEXT NOT NULL,
+    page INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS job (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -75,21 +83,25 @@ class JobStore:
         for table in ("blocks", "cache"):  # jobs saved before the review report kept no reason
             if "reason" not in {row[1] for row in self.db.execute(f"PRAGMA table_info({table})")}:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN reason TEXT NOT NULL DEFAULT ''")
+        if "page" not in {row[1] for row in self.db.execute("PRAGMA table_info(blocks)")}:  # 0: not known
+            self.db.execute("ALTER TABLE blocks ADD COLUMN page INTEGER NOT NULL DEFAULT 0")
 
     def load(self, book: Book, keep_terms=(), made_with: dict[str, str] | None = None, terms=()):
         self._settings(made_with or {})
-        rows = [(b.id, block_key(b.text, keep_terms, terms), b.text, int(b.translatable)) for b in book.blocks]
+        rows = [(b.id, block_key(b.text, keep_terms, terms), b.text, int(b.translatable), b.page) for b in book.blocks]
+        self._keep_corrections({b.text for b in book.blocks})
         # A block whose text changed (new PDF, or improved extraction) starts over; text that
         # was already translated elsewhere is still reused through its hash. A reviewer's translation of the same
         # text stays when only the names to keep changed, and is saved under the new hash.
         self.db.executemany("""
-            INSERT INTO blocks (id, hash, src, translatable) VALUES (?, ?, ?, ?)
+            INSERT INTO blocks (id, hash, src, translatable, page) VALUES (?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET hash = excluded.hash, src = excluded.src,
                 translatable = excluded.translatable,
                 out = CASE WHEN blocks.status = 'reviewed' AND blocks.src = excluded.src THEN blocks.out END,
                 status = CASE WHEN blocks.status = 'reviewed' AND blocks.src = excluded.src THEN 'reviewed'
                     ELSE 'pending' END
             WHERE blocks.hash != excluded.hash OR blocks.translatable != excluded.translatable""", rows)
+        self.db.executemany("UPDATE blocks SET page = ? WHERE id = ?", [(b.page, b.id) for b in book.blocks])
         self.db.execute("INSERT OR REPLACE INTO cache (hash, out, status, reason) "
                         "SELECT hash, out, status, reason FROM blocks WHERE status = 'reviewed'")
         current = {b.id for b in book.blocks}
@@ -100,6 +112,38 @@ class JobStore:
         # A text translated before, whatever its block was: from here on, pending is what the engine is needed for.
         self.db.execute("UPDATE blocks SET out = cache.out, status = cache.status, reason = cache.reason FROM cache "
                         "WHERE cache.hash = blocks.hash AND blocks.status = 'pending'")
+        self.db.commit()
+
+    def _keep_corrections(self, texts: set[str]):
+        """Set aside the corrections of the texts that are not among the book's ``texts`` any more."""
+        lost = [row for row in self.db.execute("SELECT hash, src, out, page FROM blocks WHERE status = 'reviewed'")
+                if row[1] not in texts]
+        self.db.executemany("INSERT OR REPLACE INTO corrected (hash, src, out, page) VALUES (?, ?, ?, ?)", lost)
+
+    def kept_corrections(self) -> list[tuple[str, str, int]]:
+        """(text, correction, page) of each text corrected that the book does not have any more; page 0: not known."""
+        return self.db.execute("SELECT src, out, page FROM corrected ORDER BY page").fetchall()
+
+    def copy_used(self) -> str | None:
+        """What the book was read from when it was translated (``copies.key_of``); "" when it is to be read as this
+        version does, None for a job that does not say."""
+        row = self.db.execute("SELECT value FROM job WHERE key = 'copy'").fetchone()
+        return row[0] if row else None
+
+    def use_copy(self, key: str) -> str:
+        """Record the copy the book is read from now; returns the one it was read from before, "" when not known."""
+        saved = dict(self.db.execute("SELECT key, value FROM job WHERE key IN ('copy', 'copy before')"))
+        self.db.execute("DELETE FROM job WHERE key = 'copy before'")
+        self.db.execute("INSERT OR REPLACE INTO job (key, value) VALUES ('copy', ?)", (key,))
+        self.db.commit()
+        return saved.get("copy") or saved.get("copy before", "")
+
+    def leave_copy(self):
+        """The book was read again: the next translation goes on from the new copy, which takes this one's place."""
+        before = self.copy_used()
+        if before:
+            self.db.execute("INSERT OR REPLACE INTO job (key, value) VALUES ('copy before', ?)", (before,))
+        self.db.execute("INSERT OR REPLACE INTO job (key, value) VALUES ('copy', '')")
         self.db.commit()
 
     def _settings(self, made_with: dict[str, str]):

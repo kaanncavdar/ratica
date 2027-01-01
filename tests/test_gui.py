@@ -434,7 +434,7 @@ def test_a_scan_is_read_in_the_background_then_opened(qtbot, ready, book_pdf, tm
     calls = []
     let_go = threading.Event()
 
-    def readable(pdf, on_progress=None, should_stop=None):
+    def readable(pdf, on_progress=None, should_stop=None, **k):
         if on_progress:  # the reading itself, in the worker thread
             let_go.wait(5)
             calls.append(pdf)
@@ -443,7 +443,7 @@ def test_a_scan_is_read_in_the_background_then_opened(qtbot, ready, book_pdf, tm
         return book_pdf if read[0] else pdf
 
     read = [False]
-    monkeypatch.setattr(gui.textocr, "pending", lambda pdf: 0 if read[0] else 3)
+    monkeypatch.setattr(gui.textocr, "pending", lambda pdf, used="": 0 if read[0] else 3)
     monkeypatch.setattr(gui.textocr, "readable", readable)
     w = gui.MainWindow()
     qtbot.addWidget(w)
@@ -508,12 +508,12 @@ def test_a_scan_opened_after_a_pause_is_still_read_to_its_end(qtbot, ready, book
     scan.write_bytes(book_pdf.read_bytes())
     stopped = []
 
-    def readable(pdf, on_progress=None, should_stop=None):
+    def readable(pdf, on_progress=None, should_stop=None, **k):
         if on_progress:
             stopped.append(should_stop())
         return book_pdf
 
-    monkeypatch.setattr(gui.textocr, "pending", lambda pdf: 3)
+    monkeypatch.setattr(gui.textocr, "pending", lambda pdf, used="": 3)
     monkeypatch.setattr(gui.textocr, "readable", readable)
     w = gui.MainWindow()
     qtbot.addWidget(w)
@@ -614,12 +614,12 @@ def test_another_book_does_not_keep_the_last_one_s_result(qtbot, ready, book_pdf
 
 
 def test_a_scan_that_cannot_be_read_is_no_longer_being_read(qtbot, ready, book_pdf, monkeypatch, tmp_path):
-    def readable(pdf, on_progress=None, should_stop=None):
+    def readable(pdf, on_progress=None, should_stop=None, **k):
         raise RuntimeError("Tesseract stopped")
 
     monkeypatch.setenv("RATICA_HOME", str(tmp_path / "home"))
     warned = []
-    monkeypatch.setattr(gui.textocr, "pending", lambda pdf: 3)
+    monkeypatch.setattr(gui.textocr, "pending", lambda pdf, used="": 3)
     monkeypatch.setattr(gui.textocr, "readable", readable)
     monkeypatch.setattr(gui.QMessageBox, "warning", lambda parent, title, text: warned.append(text))
     w = gui.MainWindow()

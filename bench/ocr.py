@@ -144,7 +144,7 @@ def draw(name: str) -> None:
 
 def _copies_in(folder: Path) -> None:
     """The copies with their text go to ``folder``, not to the reader's own data."""
-    textocr.cache_path = lambda pdf: folder / "copies" / Path(pdf).name
+    textocr.cache_path = lambda pdf: folder / "copies" / Path(pdf).stem / Path(pdf).name
 
 
 def read(name: str, pick: str, state: str, label: str) -> None:

@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, 
                                QLabel, QLineEdit,
                                QMainWindow, QMessageBox, QProgressBar, QPushButton, QVBoxLayout, QWidget)
 
-from . import __version__, boardfonts, lifeline, notation, paths, terms, textocr
+from . import __version__, boardfonts, copies, lifeline, notation, paths, reread, terms, textocr
 from .corrections import CorrectionsDialog
 from .detect import detect_language
 from .docmodel import count_words
@@ -22,14 +22,18 @@ from .glossary_editor import GlossaryDialog
 from .i18n import number, said, tr, use
 from .keeplist import FILE_TYPES, KeepListError, parse_text, read_file, unique
 from .queue import JobStore
-from .service import (book_estimate, downloads_size, job_dir, load_settings, outputs_made, prepare,
-                      remove_downloads, saved_ids, translate_pdf, unreadable, write_book)
+from .service import (book_estimate, copies_size, copy_used, downloads_size, job_dir, load_settings, outputs_made,
+                      prepare, read_anew, remove_copies, remove_downloads, saved_ids, translate_pdf, unreadable,
+                      write_book)
 
 ISSUES_URL = "https://github.com/kaanncavdar/ratica/issues"
+TESSERACT_URL = "https://tesseract-ocr.github.io/tessdoc/Installation.html"
+GLYPHS_URL = "https://github.com/kaanncavdar/ratica#chess-books"
 
 # How the pieces of the moves are written in a chess book's translation (notation.NOTATION_STYLES).
 NOTATION_CHOICES = (("original", "As in the book"), ("letters", "Letters of the target language (Nf3 → Cf3)"),
                     ("figurine", "Figurines (Nf3 → ♘f3)"))
+SHOWN_COPIES = 50_000_000  # bytes: less is not worth a line of the window
 CHESS_MOVES = 10  # moves a book needs to count as a chess book
 PICTURES = ""  # the diagram choice that keeps the book's pictures
 FRAME_CHOICES = (("double", "Double frame"), ("single", "Single frame"), ("none", "No frame"))
@@ -142,6 +146,7 @@ class MainWindow(QMainWindow):
         self.result = None
         self.busy = False
         self.pause_requested = False
+        self.reading_scan = False
         self.bridge = Bridge()
         self.bridge.progress.connect(self._on_progress)
         self.bridge.stage.connect(self._on_stage)
@@ -170,7 +175,8 @@ class MainWindow(QMainWindow):
         foot.setOpenExternalLinks(True)
         outer.addWidget(foot)
         self.storage = _muted()
-        self.storage.linkActivated.connect(lambda _: self.remove_downloads())
+        self.storage.linkActivated.connect(lambda what: {"remove": self.remove_downloads,
+                                                         "copies": self.remove_copies}[what]())
         outer.addWidget(self.storage)
         outer.addStretch(1)
         self.setCentralWidget(root)
@@ -207,6 +213,7 @@ class MainWindow(QMainWindow):
         row.addWidget(self.choose_button)
         lay.addLayout(row)
         self.book_info = _muted(tr("Drop a PDF on this window or choose one."))
+        self.book_info.linkActivated.connect(self._on_info_link)
         lay.addWidget(self.book_info)
 
         grid = QGridLayout()
@@ -230,7 +237,7 @@ class MainWindow(QMainWindow):
                                             (tr("Translate to"), self.language))):
             for name, code in sorted((tr(name), code) for code, name in LANGUAGES.items()):
                 combo.addItem(name, code)
-            combo.currentIndexChanged.connect(lambda _: self._refresh())
+            combo.currentIndexChanged.connect(lambda _: self._on_language())
             grid.addWidget(QLabel(label), n, 0)
             grid.addWidget(combo, n, 1)
 
@@ -427,6 +434,15 @@ class MainWindow(QMainWindow):
     def _job_file(self) -> Path:
         return job_dir(self.pdf, self.pdf.parent, self.target()) / "job.sqlite"
 
+    def _on_language(self):
+        """Another language was chosen: its translation may have been made from another copy of a scanned book."""
+        self._refresh()
+        if self.book is None or self.busy or not self.book.scanned_pages or not self._done_ids():
+            return
+        used = copy_used(self.pdf, self.pdf.parent, self.target())
+        if used != copies.key_of(self.book.source) and textocr.ready(self.pdf, used) not in (None, Path(self.book.source)):
+            self.open_pdf(self.pdf)
+
     def _done_ids(self) -> set[str]:
         if not self.pdf:
             return set()
@@ -447,6 +463,17 @@ class MainWindow(QMainWindow):
         if left:
             QMessageBox.warning(self, "Ratica", tr("Some files are in use and could not be deleted. Close the other "
                                                    "Ratica windows and delete the downloads again."))
+
+    def remove_copies(self):
+        """Delete the copies of scanned books that no translation uses."""
+        mine = self.book.source if self.book else None
+        answer = QMessageBox.question(
+            self, "Ratica", tr("Delete the copies of scanned books that no translation uses ({size} GB)?\n\n"
+                               "Your PDFs and translations are not affected. Ratica reads the pages of those books "
+                               "again if you open them.", size=number(copies_size(mine) / 1e9, 1)))
+        if answer == QMessageBox.StandardButton.Yes:
+            remove_copies(mine)
+            self._refresh()
 
     def _refresh(self):
         self._refresh_storage()
@@ -488,9 +515,13 @@ class MainWindow(QMainWindow):
         """The size of the downloads, with a link to delete them (nothing while they are in use)."""
         in_use = self.busy or not self.setup_button.isEnabled()  # translating, or setup downloads them
         size = 0 if in_use or self.server_url else downloads_size()
-        self.storage.setText(tr("Downloaded engine and model: {size} GB", size=number(size / 1e9, 1))
-                             + f' · <a href="remove">{tr("delete")}</a>'
-                             if size else "")
+        lines = [tr("Downloaded engine and model: {size} GB", size=number(size / 1e9, 1))
+                 + f' · <a href="remove">{tr("delete")}</a>'] if size else []
+        read = 0 if self.busy else copies_size(self.book.source if self.book else None)
+        if read >= SHOWN_COPIES:
+            lines.append(tr("Copies of scanned books no translation uses: {size} GB", size=number(read / 1e9, 1))
+                         + f' · <a href="copies">{tr("delete")}</a>')
+        self.storage.setText("<br>".join(lines))
 
     def _refresh_estimate(self, same: bool, empty: bool, done: set[str]):
         """The time the book takes with the blocks ``done`` left out, or why it cannot be translated; ``same``:
@@ -572,10 +603,14 @@ class MainWindow(QMainWindow):
         self.progress.setVisible(False)
         self._refresh()
 
+        lang = self.target()
+
         def work():
             try:
-                pages = textocr.pending(pdf) if read_scan else 0
-                self.bridge.done.emit(("scan needed", pages) if pages else ("book", extract(textocr.readable(pdf))))
+                used = copy_used(pdf, pdf.parent, lang)
+                pages = textocr.pending(pdf, used) if read_scan else 0
+                self.bridge.done.emit(("scan needed", pages) if pages else
+                                      ("book", extract(textocr.readable(pdf, used=used))))
             except Exception as e:  # a damaged PDF, or one with a password
                 self.bridge.done.emit(("unreadable", unreadable(pdf, e)))
 
@@ -585,7 +620,7 @@ class MainWindow(QMainWindow):
         self.busy = False
         self.book = book
         chess = is_chess_book(self.book)
-        self.book_info.setText(_book_info(self.book, chess))
+        self.book_info.setText(_book_info(self.book, chess) + self._reading_offers())
         for w in self._chess_widgets():
             w.setVisible(chess)
         sample = " ".join(b.text for b in self.book.blocks if b.translatable)[:20000]
@@ -595,20 +630,104 @@ class MainWindow(QMainWindow):
         self._refresh()
         self.book_opened.emit(self.book)
 
-    def read_scan(self, pages: int):
-        """Read a scanned book's pages with Tesseract in the background, then open the copy with their text."""
+    def _reading_offers(self) -> str:
+        """What can be done about the reading of a scanned book's pages, each with its link."""
+        source = self.book.source
+        if textocr.outdated(self.pdf, source):
+            failed = len(textocr.unread(Path(source)))
+            return f"<br>⚠ {tr('{n} pages could not be read', n=number(failed))} · <a href=\"again\">{tr('try again')}</a>" \
+                if failed else (f"<br>{tr('An earlier version of Ratica read these pages')} · "
+                                f"<a href=\"again\">{tr('read them again')}</a>")
+        if reread.may_be_garbled(source, self.book.scanned_pages):
+            return (f"<br>⚠ {tr('The moves in the text of this scan look garbled')} · "
+                    f"<a href=\"reread\">{tr('read its pages again')}</a>")
+        return ""
+
+    def _on_info_link(self, what: str):
+        if not self.busy:
+            {"go on": self.read_scan, "again": self.read_again, "reread": self.try_reading}[what]()
+
+    def read_again(self):
+        """Read the pages with this version of Ratica, and those that could not be read before."""
+        self.read_scan(again=True)
+
+    def try_reading(self):
+        """Read a few pages of a scan that has a text layer, to tell whether the book is worth reading again."""
         self.busy = True
-        self.pause_requested = False  # a pause was of the last translation
-        self.book_info.setText(tr("A scanned book with no text layer: reading its {pages} pages with Tesseract "
-                                  "(only this once; the result is kept)…", pages=pages))
+        self.status.setText(tr("Reading a few pages to compare…"))
         self._refresh()
-        pdf = self.pdf
+        pdf, source = self.pdf, self.source()
 
         def work():
             try:
+                self.bridge.done.emit(("tried", reread.trial(pdf, source)))
+            except Exception as e:
+                (paths.logs_dir() / "last-error.txt").write_text(traceback.format_exc(), encoding="utf-8")
+                self.bridge.failed.emit(f"{tr('The scanned pages could not be read')}: {said(str(e))}")
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_tried(self, trial):
+        """Say what came of the trial, and let the reader choose."""
+        self.busy = False
+        self.status.setText("")
+        self._refresh()
+        if not trial.better and not trial.missing:
+            reread.choose(self.pdf, False, trial)
+            self.status.setText(tr("A new reading is not better than the text this PDF has, which is used as it is."))
+            return
+        text, button = self._reading_question(trial)
+        box = QMessageBox(QMessageBox.Icon.Question, "Ratica", text, parent=self)
+        yes = box.addButton(button, QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(tr("Use it as it is"), QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        wanted = box.clickedButton() is yes
+        if trial.missing:
+            if wanted:
+                QDesktopServices.openUrl(QUrl(GLYPHS_URL if trial.missing == reread.GLYPHS else TESSERACT_URL))
+            return
+        reread.choose(self.pdf, wanted, trial)
+        if wanted:
+            self.read_scan(trial.pages, again=True)
+
+    def _reading_question(self, trial) -> tuple[str, str]:
+        """The message about a trial, and its button."""
+        garbled = tr("The text of this scan has its moves garbled.")
+        if trial.missing:
+            lack = {reread.TESSERACT: tr("To read it again Tesseract is missing."),
+                    reread.GLYPHS: tr("To read it again with its figurines the glyph model is missing."),
+                    reread.LANGUAGE: tr("Tesseract does not have the data of this language: {language}.",
+                                        language=tr(LANGUAGES.get(trial.lang, trial.lang)))}[trial.missing]
+            return f"{garbled} {lack}", tr("How to install")
+        return " ".join((garbled, tr("Reading it again takes {time} and can be paused. The book comes out typeset "
+                                     "anew, as an EPUB and a new PDF.", time=_fmt_minutes(trial.seconds)))), tr("Read again")
+
+    def read_scan(self, pages: int = 0, again: bool = False):
+        """Read a scanned book's pages with Tesseract in the background, then open the copy with their text. ``again``:
+        at the reader's request, though there is a text to translate already."""
+        self.busy = True
+        self.reading_scan = True
+        self.pause_requested = False  # a pause was of the last translation
+        self.book_info.setText(tr("Reading the pages of this scanned book with Tesseract (the result is kept)…")
+                               if again or not pages else
+                               tr("A scanned book with no text layer: reading its {pages} pages with Tesseract "
+                                  "(only this once; the result is kept)…", pages=pages))
+        self.pause_button.setVisible(True)
+        self.pause_button.setEnabled(True)
+        self._refresh()
+        pdf, lang = self.pdf, self.target()
+
+        def work():
+            try:
+                used = "" if again else copy_used(pdf, pdf.parent, lang)
                 textocr.readable(pdf, on_progress=lambda d, t: self.bridge.log.emit(
                     tr("Reading the scanned pages: {done} of {total}", done=d, total=t)),
-                    should_stop=lambda: self.pause_requested)
+                    should_stop=lambda: self.pause_requested, used=used, again=again)
+                if self.pause_requested and textocr.incomplete(pdf):
+                    self.bridge.done.emit(("scan paused", again))
+                    return
+                if again:
+                    read_anew(pdf, pdf.parent, lang)
                 self.bridge.done.emit(("scan", pdf))
             except Exception as e:
                 (paths.logs_dir() / "last-error.txt").write_text(traceback.format_exc(), encoding="utf-8")
@@ -638,7 +757,8 @@ class MainWindow(QMainWindow):
     def _on_pause_clicked(self):
         self.pause_requested = True
         self.pause_button.setEnabled(False)
-        self.status.setText(tr("Pausing after the paragraphs in progress…"))
+        self.status.setText(tr("Pausing after the pages in progress…") if self.reading_scan else
+                            tr("Pausing after the paragraphs in progress…"))
 
     def start(self):
         if not self.book:
@@ -782,7 +902,7 @@ class MainWindow(QMainWindow):
     def _on_done(self, payload):
         kind, value = payload
         {"book": self._show_book, "unreadable": self._on_unreadable, "scan needed": self.read_scan,
-         "scan": self._on_scan_read, "setup": self._on_setup, "setup failed": self._on_setup_failed,
+         "scan": self._on_scan_read, "scan paused": self._on_scan_paused, "tried": self._on_tried, "setup": self._on_setup, "setup failed": self._on_setup_failed,
          "translate": self._on_translated}[kind](value)
 
     def _on_unreadable(self, message: str):
@@ -792,7 +912,22 @@ class MainWindow(QMainWindow):
         QMessageBox.warning(self, "Ratica", said(message))
         self.book_opened.emit(None)
 
+    def _on_scan_paused(self, again: bool):
+        """The reader stopped the reading of the pages: it goes on from there when asked, or when the book is opened."""
+        self._end_reading()
+        self.busy = False
+        self.status.setText("")
+        self.book_info.setText(f"{tr('Paused. The pages read so far are kept.')} "
+                               f"<a href=\"{'again' if again else 'go on'}\">{tr('Go on reading')}</a>")
+        self._refresh()
+        self.job_done.emit(None)
+
+    def _end_reading(self):
+        self.reading_scan = False
+        self.pause_button.setVisible(False)
+
     def _on_scan_read(self, pdf: Path):
+        self._end_reading()
         self.busy = False
         self.open_pdf(pdf, read_scan=False)
 
@@ -837,7 +972,7 @@ class MainWindow(QMainWindow):
         """The translation, or the reading of a scan, stopped."""
         self.busy = False
         self._still_bar(False)
-        self.pause_button.setVisible(False)
+        self._end_reading()
         self.status.setText(message)
         if self.book is None:
             self.book_info.setText("")

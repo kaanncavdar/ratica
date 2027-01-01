@@ -10,7 +10,10 @@ installed; see ``diagram_ocr``).
 
 Tesseract reads printed prose almost without error; chess notation less well (a figurine is read as a letter or
 a sign), so the warnings say so. The copy is kept in Ratica's data folder and used again while the PDF does not
-change.
+change (see ``copies``). The pages are kept one by one as they are read: a reading that was stopped goes on from there.
+
+A scan that came with a text layer whose moves are garbled can be read again the same way (see ``reread``): in the copy
+the new layer takes the place of the old one.
 
 Why Tesseract and not ChessVisionOFF's own text reader: on the scanned books measured, Tesseract read the prose
 better and twice as fast, and it needs no model of its own nor torch.
@@ -21,13 +24,14 @@ import os
 import shutil
 import subprocess
 import tempfile
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
 import pymupdf
 
-from . import diagram_ocr, glyph_ocr, paths, scanned
+from . import copies, diagram_ocr, glyph_ocr, layers, scanned
 from .detect import detect_language
 
 DPI = 300
@@ -39,6 +43,10 @@ MIN_PAGES = 2  # a picture over a page or two (a cover, a photograph) does not m
 MIN_SHARE = 0.1  # … nor pictures over less than this share of its pages
 SAMPLE_PAGES = 3  # pages read first, to tell the book's language and what its pieces are printed with
 VERSION = 9  # of the copy: a new version reads the books again
+LATIN_SURE = 70  # Tesseract's mean certainty (of 100) under which pages read in English may be in Cyrillic
+MORE_SURE = 10  # … which they are when read in Russian it is surer by this much
+MAX_PIXELS = 50_000_000  # a page drawn larger than this (an A2 sheet at DPI has 35 million) is drawn at a lower dpi
+PAGE_SECONDS = 600  # Tesseract is stopped on a page that takes it longer
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 # Ratica's language codes and Tesseract's names for their trained data.
@@ -213,7 +221,10 @@ def _with_coordinates(gray: np.ndarray, board: tuple[int, int, int, int]) -> pym
 def board_regions(page) -> list[pymupdf.Rect]:
     """The diagrams on a scanned page with no text layer: boards in a square frame (``framed_boards``), and ink
     patches that are large, nearly square and dense (as ``scanned.diagram_regions`` finds them, light hatching
-    counted as ink) in which an 8 x 8 grid of alternating squares stands."""
+    counted as ink) in which an 8 x 8 grid of alternating squares stands. None is looked for on a page too large to
+    be a book's."""
+    if _dpi(page) < DPI:
+        return []
     boxes = framed_boards(page)
     for rect in scanned.diagram_regions(page, ink_level=BOARD_INK, dpi=BOARD_FIND_DPI):
         if any(rect.intersects(b) for b in boxes):
@@ -229,10 +240,17 @@ def _png_gray(path: Path) -> np.ndarray:
     return np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.stride)[:, :pix.width]
 
 
+def _dpi(page) -> int:
+    """The resolution the page is drawn at to be read: DPI, or what keeps it within ``MAX_PIXELS``."""
+    inches = abs(page.rect) / 72 ** 2
+    return DPI if inches * DPI ** 2 <= MAX_PIXELS else max(1, int((MAX_PIXELS / inches) ** 0.5))
+
+
 def _page_image(page, boards, path: Path) -> None:
-    """The page drawn in grey at DPI, its diagrams painted white, saved as PNG."""
-    pix = page.get_pixmap(dpi=DPI, colorspace=pymupdf.csGRAY)
-    to_pixels = pymupdf.Matrix(DPI / 72, DPI / 72)
+    """The page drawn in grey at DPI (less for a huge one), its diagrams painted white, saved as PNG."""
+    dpi = _dpi(page)
+    pix = page.get_pixmap(dpi=dpi, colorspace=pymupdf.csGRAY)
+    to_pixels = pymupdf.Matrix(dpi / 72, dpi / 72)
     for rect in boards:
         pix.set_rect((rect * to_pixels).irect & pix.irect, (255,))
     pix.save(path)
@@ -254,6 +272,12 @@ def _sampled(exe, doc, pages: list[int], lang: str) -> list[tuple[str, np.ndarra
         return [(hocr, _png_gray(Path(tmp) / f"p{i}.png").copy()) for i, hocr in zip(some, read)]
 
 
+def _sureness(sample: list[tuple[str, np.ndarray]]) -> float:
+    """How sure Tesseract was of the words of the pages (0 to 100), on average; 100 for pages without any."""
+    sure = [w.sure for hocr, _ in sample for w in glyph_ocr._hocr_words(hocr)]
+    return sum(sure) / len(sure) if sure else 100
+
+
 def survey(exe, doc, pages: list[int], installed: set[str], source: str | None = None, glyphs=None
            ) -> glyph_ocr.Print:
     """What the book is printed with, from a few of its pages: Tesseract's language for it (the source language when
@@ -265,6 +289,10 @@ def survey(exe, doc, pages: list[int], installed: set[str], source: str | None =
         return glyph_ocr.Print("", given if given in installed else english)
     sample = _sampled(exe, doc, pages, given if given in installed else english)
     if not source or source == "auto":
+        if "rus" in installed and _sureness(sample) < LATIN_SURE:  # Cyrillic read in English looks like any language
+            russian = _sampled(exe, doc, pages, "rus")
+            if _sureness(russian) >= _sureness(sample) + MORE_SURE:
+                sample = russian
         words = " ".join(w.text for hocr, _ in sample for w in glyph_ocr._hocr_words(hocr))
         given = TESSERACT_LANGS.get(detect_language(words) or "en")
     lang = given if given in installed else english
@@ -274,11 +302,38 @@ def survey(exe, doc, pages: list[int], installed: set[str], source: str | None =
 def cache_path(pdf: Path) -> Path:
     """Where the copy of ``pdf`` with a text layer is kept: under its own name, in a folder named after the
     file's place, size and time of change, and the glyph model's (a model put in later reads the book again)."""
-    pdf = Path(pdf).resolve()
+    return copies.folder() / _key(Path(pdf).resolve(), VERSION) / Path(pdf).name
+
+
+def _key(pdf: Path, version: int) -> str:
     st = pdf.stat()
     model = ",".join(f"{f.stat().st_size}:{f.stat().st_mtime_ns}" for f in glyph_ocr.model_paths() if f.is_file())
-    key = hashlib.sha1(f"{pdf}|{st.st_size}|{st.st_mtime_ns}|{VERSION}|{model}".encode()).hexdigest()[:16]
-    return paths.data_dir() / "ocr" / key / pdf.name
+    return hashlib.sha1(f"{pdf}|{st.st_size}|{st.st_mtime_ns}|{version}|{model}".encode()).hexdigest()[:16]
+
+
+def older_copy(pdf) -> Path | None:
+    """The copy an earlier version of Ratica made of ``pdf``, the latest of them."""
+    pdf = Path(pdf)
+    places = (copies.folder() / _key(pdf.resolve(), v) for v in range(VERSION - 1, 0, -1))
+    return next(filter(None, map(copies.copy_in, places)), None)
+
+
+def decision(pdf: Path) -> str:
+    """What the reader chose for a scan with a text layer of its own (``copies.decide``), in this version of Ratica or
+    in an earlier one."""
+    places = (copies.folder() / _key(pdf.resolve(), v) for v in range(VERSION - 1, 0, -1))
+    return next(filter(None, map(copies.decision, (cache_path(pdf).parent, *places))), "")
+
+
+def _reread(pdf: Path) -> bool:
+    return decision(pdf) == copies.REREAD
+
+
+def current_path(pdf: Path) -> Path:
+    """Where the copy that this version makes of ``pdf`` is, or would be: one place for the pages with no text read, and
+    another for those with a text layer read again too."""
+    path = cache_path(pdf)
+    return path.parent.with_name(path.parent.name + "-r") / path.name if _reread(pdf) else path
 
 
 def reading(doc) -> dict | None:
@@ -292,18 +347,20 @@ def reading(doc) -> dict | None:
         return None
 
 
-def _cached_language(path: Path) -> str | None:
+def _read_of(path: Path) -> dict:
+    """What ``reading`` says of the copy at ``path``; {} when there is none."""
     try:
         with pymupdf.open(path) as doc:
-            return (reading(doc) or {}).get("lingua")
-    except (RuntimeError, ValueError):
-        return None
+            return reading(doc) or {}
+    except (RuntimeError, ValueError, OSError):
+        return {}
 
 
 def searchable(pdf, source: str | None = None, on_progress=None, should_stop=None, exe=None) -> Path | None:
     """Read the scanned pages of ``pdf`` that have no text with Tesseract, and write the copy with their text
     layer (see ``cache_path``). Returns its path; None when there is nothing to read, Tesseract is missing or
-    ``should_stop`` said so."""
+    ``should_stop`` said so: the pages read until then are kept beside the copy's place, and the next call goes on
+    from them. A page that cannot be read is left without text, and named in the copy (``unread``)."""
     pdf = Path(pdf)
     exe = exe or find_tesseract()
     if exe is None:
@@ -312,59 +369,134 @@ def searchable(pdf, source: str | None = None, on_progress=None, should_stop=Non
     if not installed:
         return None
     with pymupdf.open(pdf) as doc:
-        pages = unread_pages(doc)
+        layered = layers.layered_pages(doc) if _reread(pdf) else []
+        pages = sorted({*unread_pages(doc), *layered})
         if not pages:
             return None
         glyphs = glyph_ocr.load()
-        book = survey(exe, doc, pages, installed, source, glyphs)
-        read = _read_pages(exe, doc, pages, book, glyphs, on_progress, should_stop)
-        if read is None:
+        kept = _Kept(pdf, source)
+        book = kept.book() or survey(exe, doc, pages, installed, source, glyphs)
+        failed = _read_pages(exe, doc, pages, book, glyphs, kept, on_progress, should_stop)
+        if failed is None:
             return None
-        layers, boards, glyphs, figurines = read
-        _lay_over(doc, pages, layers)
-        info = {"unidade": "pt", "ocr": "tesseract", "lingua": book.lang, "familia": book.family, "lidas": pages, "figurinhas": figurines,
-                "glifos": glyphs, "paginas": _boxes(pages, boards)}
-        return _saved_copy(doc, pdf, info)
+        read = [i for i in pages if i not in failed]
+        boards, changed = _lay_over(doc, read, kept, layers.book_words(doc, layered))
+        info = {"unidade": "pt", "ocr": "tesseract", "lingua": book.lang, "familia": book.family, "lidas": read,
+                "falharam": failed, "figurinhas": changed, "glifos": glyphs is not None, "paginas": boards}
+        out = _saved_copy(doc, pdf, info)
+    if not failed:
+        kept.clear()
+    return out
 
 
-def _lay_over(doc, pages: list[int], layers: dict[int, bytes]) -> None:
-    """Tesseract's text laid over each page it read."""
+class _Kept:
+    """The pages of a book read so far, in a folder of their own until the copy is whole: what the book is printed
+    with, and of each page its text-only PDF, the boxes of its diagrams and how many words the glyph model changed.
+    ``source`` is the language they are asked for in."""
+
+    def __init__(self, pdf: Path, source: str | None):
+        self.pdf = pdf
+        self.folder = current_path(pdf).parent / f"{pdf.stem}.pages"
+        self.asked = _asked(source)
+
+    def book(self) -> glyph_ocr.Print | None:
+        """What the pages kept were read as; None when there is none, or when they were read in another language than
+        the one asked for now, and are dropped."""
+        try:
+            told = json.loads((self.folder / "book.json").read_text(encoding="utf-8"))
+            book = glyph_ocr.Print(told["family"], told["lang"])
+            before = told["asked"]
+        except (OSError, ValueError, KeyError, TypeError):
+            self.clear()
+            return None
+        if self.asked in (None, book.lang, before):
+            return book
+        self.clear()
+        return None
+
+    def start(self, book: glyph_ocr.Print):
+        copies.begin(self.folder.parent, self.pdf)
+        told = {"family": book.family, "lang": book.lang, "asked": self.asked}
+        copies.write_whole(self.folder / "book.json", json.dumps(told).encode())
+
+    def has(self, i: int) -> bool:
+        return (self.folder / f"{i}.json").is_file() and (self.folder / f"{i}.pdf").is_file()
+
+    def put(self, i: int, layer: bytes, boards: list[pymupdf.Rect], changed: int):
+        copies.write_whole(self.folder / f"{i}.pdf", layer)
+        boxes = [{"bbox": [round(v, 2) for v in r]} for r in boards]
+        told = {"boxes": boxes, "changed": changed}
+        copies.write_whole(self.folder / f"{i}.json", json.dumps(told).encode())  # last: the page is whole
+
+    def get(self, i: int) -> tuple[bytes, list[dict], int]:
+        told = json.loads((self.folder / f"{i}.json").read_text(encoding="utf-8"))
+        return (self.folder / f"{i}.pdf").read_bytes(), told["boxes"], told["changed"]
+
+    def clear(self):
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+
+def _lay_over(doc, pages: list[int], kept: _Kept, known: set[str]) -> tuple[dict[str, list[dict]], int]:
+    """Tesseract's text laid over each page it read; the diagrams' boxes by page, and how many words the glyph model
+    changed in all. A page with a text layer of its own keeps it when the new one has lost some of its prose (the
+    book's words, ``known``), or when it does not come off."""
+    boxes, changed = {}, 0
     for i in pages:
+        layer, boards, words = kept.get(i)
         page = doc[i]
-        with pymupdf.open("pdf", layers[i]) as layer:
-            page.show_pdf_page(page.rect, layer, 0, overlay=True)
+        with pymupdf.open("pdf", layer) as text:
+            if scanned.has_text(page):
+                if not layers.keeps_prose(page.get_text(), text[0].get_text(), known) or not layers.take_off(doc, i):
+                    continue
+                page = doc[i]
+            page.show_pdf_page(page.rect, text, 0, overlay=True)
+        boxes[str(i)] = boards
+        changed += words
+    return boxes, changed
 
 
-def _boxes(pages: list[int], boards: dict[int, list[pymupdf.Rect]]) -> dict[str, list[dict]]:
-    return {str(i): [{"bbox": [round(v, 2) for v in r]} for r in boards[i]] for i in pages}
-
-
-def _read_pages(exe, doc, pages: list[int], book: glyph_ocr.Print, glyphs, on_progress, should_stop) -> tuple | None:
-    """Tesseract's text-only page of each page (index -> PDF bytes), the diagrams hidden from it on each, whether
-    the glyph model put the figurines right and how many words it changed; None when ``should_stop`` said so."""
-    figurines = 0
-    boards = {}
-    layers = {}
+def _read_pages(exe, doc, pages: list[int], book: glyph_ocr.Print, glyphs, kept: _Kept, on_progress, should_stop
+                ) -> list[int] | None:
+    """Every page not in ``kept`` yet read into it. The pages that could not be read; None when ``should_stop`` said
+    so. When none can be read, the first one's error is raised."""
+    todo = [i for i in pages if not kept.has(i)]
+    done, failed, error = len(pages) - len(todo), [], None
     workers = max(1, min(len(pages), (os.cpu_count() or 2) // 2))
     with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(workers) as pool:
-        futures = {}
-        for i in pages:  # pymupdf draws the pages here, one at a time; Tesseract reads them side by side
+        ahead, begun = iter(todo), deque()
+        while True:
+            # pymupdf draws the pages here, one at a time, a few ahead of Tesseract, which reads them side by side.
+            while len(begun) < 2 * workers and (i := next(ahead, None)) is not None:
+                if _stopped(pool, should_stop):
+                    return None
+                boards = board_regions(doc[i])
+                _page_image(doc[i], boards, Path(tmp) / f"p{i}.png")
+                begun.append((i, boards, pool.submit(_tesseract_page, exe, tmp, book.lang, i)))
+            if not begun:
+                break
             if _stopped(pool, should_stop):
                 return None
-            boards[i] = board_regions(doc[i])
-            _page_image(doc[i], boards[i], Path(tmp) / f"p{i}.png")
-            futures[i] = pool.submit(_tesseract_page, exe, tmp, book.lang, i)
-        for n, i in enumerate(pages, start=1):
-            if _stopped(pool, should_stop):
-                return None
-            layers[i], hocr = futures[i].result()
-            if glyphs is not None:  # the figurines Tesseract cannot read, from ChessVisionOFF's glyph model
-                layers[i], changed = glyph_ocr.fix_figurines(layers[i], hocr, _png_gray(Path(tmp) / f"p{i}.png"),
-                                                             glyphs, book)
-                figurines += changed
+            i, boards, page = begun.popleft()
+            picture, changed = Path(tmp) / f"p{i}.png", 0
+            try:
+                layer, hocr = page.result()
+                if glyphs is not None:  # the figurines Tesseract cannot read, from ChessVisionOFF's glyph model
+                    layer, changed = glyph_ocr.fix_figurines(layer, hocr, _png_gray(picture), glyphs, book)
+            except (subprocess.SubprocessError, OSError, RuntimeError, ValueError) as e:
+                failed.append(i)
+                error = error or e
+            else:
+                if not kept.folder.is_dir():
+                    kept.start(book)
+                kept.put(i, layer, boards, changed)
+            for file in Path(tmp).glob(f"p{i}.*"):
+                file.unlink(missing_ok=True)
+            done += 1
             if on_progress:
-                on_progress(n, len(pages))
-    return layers, boards, glyphs is not None, figurines
+                on_progress(done, len(pages))
+    if error and len(failed) == len(pages):
+        raise error
+    return failed
 
 
 def _stopped(pool: ThreadPoolExecutor, should_stop) -> bool:
@@ -379,7 +511,7 @@ def _tesseract_page(exe, tmp: str, lang: str, i: int) -> tuple[bytes, str]:
     """Tesseract's text-only PDF and hOCR of page ``i``, drawn in the folder ``tmp``."""
     base = Path(tmp) / f"p{i}"
     _run([exe, base.with_suffix(".png"), base, "-l", lang, "--dpi", DPI, "-c", "textonly_pdf=1", "pdf",
-          "hocr"])
+          "hocr"], timeout=PAGE_SECONDS)
     return base.with_suffix(".pdf").read_bytes(), base.with_suffix(".hocr").read_text(encoding="utf-8")
 
 
@@ -388,7 +520,7 @@ def _saved_copy(doc, pdf: Path, info: dict) -> Path:
     if scanned.RATICA_DIAGRAMS in doc.embfile_names():
         doc.embfile_del(scanned.RATICA_DIAGRAMS)
     doc.embfile_add(scanned.RATICA_DIAGRAMS, json.dumps(info).encode("utf-8"))
-    out = cache_path(pdf)
+    out = current_path(pdf)
     out.parent.mkdir(parents=True, exist_ok=True)
     part = out.with_suffix(".part")
     doc.save(part, garbage=3, deflate=True)
@@ -396,14 +528,50 @@ def _saved_copy(doc, pdf: Path, info: dict) -> Path:
     return out
 
 
-def pending(pdf) -> int:
+def unread(copy: Path) -> list[int]:
+    """The pages (0-based) of the book that could not be read when its ``copy`` was made."""
+    return _read_of(copy).get("falharam", []) if copies.key_of(copy) != copies.THE_PDF else []
+
+
+def _asked(source: str | None) -> str | None:
+    """Tesseract's name for the source language; None when it is to be told from the pages."""
+    return TESSERACT_LANGS.get(source) if source and source != "auto" else None
+
+
+def _ready(pdf: Path, source: str | None, used: str) -> Path | None:
+    """What there is to translate ``pdf`` from without reading any page: the copy its translation was made from
+    (``used``, a job's record of it), this version's, or one that another translation uses. A copy read in another
+    language than ``source`` does not count, unless Tesseract has no data for it: it would read English again."""
+    if used == copies.THE_PDF:
+        with pymupdf.open(pdf) as doc:
+            if not unread_pages(doc):
+                return pdf
+        used = ""
+    place, current = copies.folder() / used, current_path(pdf)
+    mine = copies.copy_in(place) if used else None
+    if mine is not None and not copies.made_of(place, pdf) and mine != older_copy(pdf):
+        mine = None  # another book was put at the PDF's place
+    others = copies.used_copy(pdf) if decision(pdf) != copies.KEEP else None
+    return next((c for c in (mine, current if current.exists() else None, others)
+                 if c is not None and _in_language(c, source)), None)
+
+
+def _in_language(copy: Path, source: str | None) -> bool:
+    want = _asked(source)
+    if want is None or _read_of(copy).get("lingua") in (want, None):
+        return True
+    exe = find_tesseract()
+    return exe is None or want not in installed_languages(exe)
+
+
+def pending(pdf, used: str = "") -> int:
     """How many pages of ``pdf`` ``readable`` would read now: scanned pages with no text, when Tesseract is
     installed and they were not read before."""
     pdf = Path(pdf)
-    if cache_path(pdf).exists() or find_tesseract() is None:
+    if find_tesseract() is None or _ready(pdf, None, used) is not None:
         return 0
     with pymupdf.open(pdf) as doc:
-        return len(unread_pages(doc))
+        return len({*unread_pages(doc), *(layers.layered_pages(doc) if _reread(pdf) else ())})
 
 
 def left_unread(pdf, text_pdf) -> bool:
@@ -413,21 +581,38 @@ def left_unread(pdf, text_pdf) -> bool:
     if Path(text_pdf) != pdf or find_tesseract() is None:
         return False
     with pymupdf.open(pdf) as doc:
-        return bool(unread_pages(doc))
+        return bool(unread_pages(doc)) or _reread(pdf) and not current_path(pdf).exists()
 
 
-def readable(pdf, source: str | None = None, on_progress=None, should_stop=None) -> Path:
+def incomplete(pdf) -> bool:
+    """The reading of the book's pages was stopped: some of them are kept, for a copy that is not made yet, or none."""
+    return not current_path(Path(pdf)).exists() or bool(unread(current_path(Path(pdf))))
+
+
+def ready(pdf, used: str) -> Path | None:
+    """What ``readable`` gives when no page has to be read for it; None when some have."""
+    return _ready(Path(pdf), None, used)
+
+
+def outdated(pdf, text_pdf) -> bool:
+    """Reading the pages again would make another copy than ``text_pdf``: an earlier version made it, or some of its
+    pages could not be read."""
+    text_pdf = Path(text_pdf)
+    if copies.key_of(text_pdf) == copies.THE_PDF or find_tesseract() is None:
+        return False
+    return text_pdf != current_path(Path(pdf)) or bool(unread(text_pdf))
+
+
+def readable(pdf, source: str | None = None, on_progress=None, should_stop=None, used: str = "",
+             again: bool = False) -> Path:
     """The PDF to translate: the copy of ``pdf`` whose scanned pages Tesseract read (made now, or kept from
-    before), or ``pdf`` itself when it has no such pages or Tesseract is not installed. A ``source`` language
-    other than the one the copy was read in reads the pages again, unless Tesseract has no data for it: it would
-    read them in English again."""
+    before), or ``pdf`` itself when it has no such pages or Tesseract is not installed. ``used`` is the copy the
+    book's translation was made from, as its job records it (see ``copies``): it goes on from that one, whatever version
+    made it. ``again`` reads the book as this version does, and the pages that could not be read before."""
     pdf = Path(pdf)
-    cached = cache_path(pdf)
-    if cached.exists():
-        want = TESSERACT_LANGS.get(source) if source and source != "auto" else None
-        if want is None or _cached_language(cached) in (want, None):
-            return cached
-        exe = find_tesseract()
-        if exe is None or want not in installed_languages(exe):
-            return cached
-    return searchable(pdf, source, on_progress, should_stop) or pdf
+    if again:
+        current = current_path(pdf)
+        ready = current if current.exists() and not unread(current) and _in_language(current, source) else None
+    else:
+        ready = _ready(pdf, source, used)
+    return ready or searchable(pdf, source, on_progress, should_stop) or pdf

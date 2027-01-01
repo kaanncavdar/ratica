@@ -14,13 +14,14 @@ import sys
 import time
 from pathlib import Path
 
-from . import __version__, boardfonts, diagram_ocr, glyph_ocr, hardware, keeplist, lifeline, pairs, paths, textocr
+from . import (__version__, boardfonts, diagram_ocr, glyph_ocr, hardware, keeplist, lifeline, pairs, paths, reread,
+               textocr)
 from .detect import detect_language
 from .engine import LANGUAGES, language_name
 from .extract import extract
 from .notation import NOTATION_STYLES
-from .service import (OutputNotWritten, Settings, book_estimate, load_settings, prepare, saved_ids,
-                      translate_pdf, unreadable)
+from .service import (OutputNotWritten, Settings, book_estimate, copy_used, load_settings, prepare, read_anew,
+                      saved_ids, translate_pdf, unreadable)
 
 
 def _err(msg, end="\n"):
@@ -195,16 +196,45 @@ def _keep_terms(a) -> list[str]:
 
 def _read_book(a, pdf: Path):
     """The book, its scanned pages read with Tesseract first (unless --no-ocr); its warnings said."""
-    if not a.no_ocr and (pending := textocr.pending(pdf)):
-        _err(f"Reading {pending} scanned pages with Tesseract (once: the result is kept)…")
-    text_pdf = pdf if a.no_ocr else textocr.readable(
-        pdf, a.source, on_progress=lambda d, t: _err(f"\rRead {d}/{t} pages   ", end=""))
+    out = Path(a.out) if a.out else pdf.parent
+    if a.no_ocr:
+        text_pdf = pdf
+    else:
+        again = a.reread is True and _read_again(a, pdf)
+        if a.reread is False:
+            reread.choose(pdf, False)
+            read_anew(pdf, out, a.to)
+        used = "" if again else copy_used(pdf, out, a.to)
+        if pending := textocr.pending(pdf, used):
+            _err(f"Reading {pending} scanned pages with Tesseract (once: the result is kept)…")
+        text_pdf = textocr.readable(pdf, a.source, on_progress=lambda d, t: _err(f"\rRead {d}/{t} pages   ", end=""),
+                                    used=used, again=again)
+        if again:
+            read_anew(pdf, out, a.to)
     if text_pdf != pdf:
         _err("")
+        if failed := textocr.unread(text_pdf):
+            _err(f"warning: {len(failed)} pages could not be read and are left out (--reread tries them again)")
     book = extract(text_pdf)
     for warning in book.warnings:
         _err(f"warning: {warning}")
     return book
+
+
+def _read_again(a, pdf: Path) -> bool:
+    """--reread: what is to be read again, the text layer of a scan only when a trial says it is worth it."""
+    result = reread.trial(pdf, a.source)
+    if result.missing:
+        what = {reread.TESSERACT: "Tesseract", reread.GLYPHS: "the glyph model (see `ratica fonts`)",
+                reread.LANGUAGE: f"Tesseract's data for {language_name(result.lang)}"}[result.missing]
+        _err(f"warning: the text layer is kept: to read the pages again {what} is missing")
+        return False
+    if result.pages:
+        _err(f"On {reread.TRIAL_PAGES} pages tried, the text layer has {result.before} whole moves and a new reading "
+             f"{result.after}: " + ("the book is read again" if result.better else "the text layer is kept"))
+        reread.choose(pdf, result.better, result)
+        return result.better
+    return True
 
 
 def _source(a, book) -> str:
@@ -298,6 +328,10 @@ def main(argv=None) -> int:
                         "(a wrong word the model used, say); the rest of a book translated before is kept")
     t.add_argument("--no-ocr", action="store_true",
                    help="scanned books: do not read the pages that have no text layer with Tesseract")
+    t.add_argument("--reread", action=argparse.BooleanOptionalAction, default=None,
+                   help="scanned books: read the pages again, with this version of Ratica if an earlier one read them, or "
+                        "in place of a text layer whose figurines are garbled, when a trial on a few pages reads many "
+                        "more moves; --no-reread goes back to the scan's own text layer")
     adv = t.add_argument_group("advanced: use your own engine")
     adv.add_argument("--server-url", help="URL of a running llama-server")
     adv.add_argument("--llama-server", help="path to a llama-server executable")
