@@ -684,3 +684,17 @@ def test_a_fixed_correction_never_touches_a_kept_name(tmp_path):
     store.load(book, keep_terms=["Prag"])
     translate_book(book, store, translate, keep_terms=["Prag"])
     assert list(store.translations().values()) == ["Prag ganha a partida."]
+
+
+@pytest.mark.parametrize("src, reply, expected", [
+    ("Black cannot take the pawn on g5.", "As pretas não podem tomar o peão <keep>g5</keep>",
+     "As pretas não podem tomar o peão g5."),
+    ("It transposes to 27.Kg2⩲.", "Transpõe para <keep>27.Kg2⩲</keep>", "Transpõe para 27.Kg2⩲."),
+    ("Strong is Nf3, then e4!", "Forte é <keep>e4!</keep> depois de <keep>Nf3</keep>", "Forte é e4! depois de Nf3"),
+    ("Black cannot take on g5", "As pretas não podem tomar em <keep>g5</keep>", "As pretas não podem tomar em g5"),
+])
+def test_the_full_stop_after_a_kept_move_comes_back(tmp_path, src, reply, expected):
+    """645 paragraphs of 104 books lost it: the text ended in the tag of the move, not in a letter."""
+    store = JobStore(tmp_path / "job.sqlite")
+    translate_book(make_book(src), store, lambda _: reply)
+    assert store.translations()["b0"] == expected
