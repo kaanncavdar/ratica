@@ -9,7 +9,7 @@ Each page is planned before anything changes:
 2. Measure how much the translation must shrink to fit (as little as possible).
 3. Give paragraphs of the same style on a page one common size, so the page looks even.
 4. A translation that would need to shrink below MIN_SCALE is not written: that block keeps
-   its original text instead of overlapping anything.
+   its original text instead of overlapping anything, on all of its pages.
 
 Only then is the original text of the planned blocks removed (images and drawings stay) and
 the translations are written with a matching font, size, line spacing and colour. Blocks
@@ -1319,18 +1319,25 @@ def write_layout_pdf(book: Book, translations: dict[str, str], path, unplaced: d
                      runs: dict[str, list] | None = None, on_page=None) -> Path:
     """``unplaced``, when given, receives the translated blocks the page keeps in the source language, with the
     reason (``OVERLAPS``, ``TOO_SMALL``). ``runs``: the styled phrases of the translations (``styles.of_book``).
-    ``on_page(done, total)`` is told of each page written."""
+    ``on_page(done, total)`` is told of the pages done; planning them all comes first and counts as half the work."""
     path = Path(path)
     unplaced = {} if unplaced is None else unplaced
     doc = pymupdf.open(book.source)
     as_printed = sideways.turn(doc, book.sideways)
     writer = _Writer(doc, book, translations, unplaced, runs or {})
     known = {}
-    pages = writer.items()
-    for done, (pno, items) in enumerate(pages.items(), start=1):
-        writer.write_page(pno, items, known)
-        if on_page:
-            on_page(done, len(pages))
+    items = writer.items()
+    steps = 0
+
+    def step():
+        nonlocal steps
+        steps += 1
+        if on_page and steps % 2 == 0:
+            on_page(steps // 2, len(items))
+
+    for pno, settled in writer.settle_all(items, step).items():
+        writer.write_page(pno, settled, known)
+        step()
     sideways.turn_back(doc, as_printed)
     _translate_outline(doc, book, translations)
     doc.set_metadata({**doc.metadata, "producer": "Ratica"})
@@ -1433,13 +1440,35 @@ class _Writer:
                 self.unplaced[i] = OVERLAPS
             items = [item for item in items if item[2].id not in stuck]
 
-    def write_page(self, pno: int, items: list, known: dict):
+    def settle_all(self, pages: dict[int, list], step) -> dict[int, _Settled]:
+        """Every page settled before any is written: a block that one of its places cannot take keeps its original
+        text in all of them, or its paragraph would be half translated, and the rest of it lost. ``step()`` is
+        called after each page."""
+        settled = {}
+        for pno, items in pages.items():
+            settled[pno] = self.settle(pno, list(items))
+            step()
+        places = defaultdict(set)  # the pages of each block that is written in more than one place
+        for b in self.book.blocks:
+            if len(b.parts) > 1:
+                places[b.id] = {p.page for p in b.parts}
+        check = list(settled)
+        while check:
+            s = settled[check.pop()]
+            for i in {b.id for _, _, b in _left_out(s)} & places.keys():
+                self.unplaced.setdefault(i, TOO_SMALL)
+            # A page planned again without a block may leave out another one: it is checked again.
+            for pno in {pno for i in places.keys() & self.unplaced.keys() for pno in places[i] & settled.keys()}:
+                items = [item for item in settled[pno].items if item[2].id not in self.unplaced]
+                if len(items) < len(settled[pno].items):
+                    settled[pno] = self.settle(pno, items)
+                    check.append(pno)
+        return settled
+
+    def write_page(self, pno: int, s: _Settled, known: dict):
         page = self.doc[pno - 1]
-        s = self.settle(pno, list(items))
-        placed = {id(part) for p in s.plans for part in (p.given, *p.joined)}
-        for part, _, b in s.items:
-            if id(part) not in placed:
-                self.unplaced.setdefault(b.id, TOO_SMALL)
+        for _, _, b in _left_out(s):
+            self.unplaced.setdefault(b.id, TOO_SMALL)
         pictures = _sign_pictures(page, s.erased, known)
         before = _characters(page) if pno in self.book.contents_pages else []
         links = page.get_links()  # erasing the text takes away the links over it
@@ -1453,6 +1482,12 @@ class _Writer:
         for row, starts in s.dots:
             _write_dots(page, row, starts)
         _write_texts(page, s)
+
+
+def _left_out(s: _Settled) -> list:
+    """The items of a settled page that its plan has no place for."""
+    placed = {id(part) for p in s.plans for part in (p.given, *p.joined)}
+    return [item for item in s.items if id(item[0]) not in placed]
 
 
 def _pieces(b: Block, translation: str, runs=()) -> list[tuple[str, list]]:

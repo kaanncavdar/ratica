@@ -290,6 +290,31 @@ def test_a_paragraph_split_across_pages_is_written_back_on_both(tmp_path):
     assert "first part" not in out[0].get_text()
 
 
+@pytest.mark.parametrize("tight", [0, 1])
+def test_a_paragraph_whose_translation_does_not_fit_on_one_of_its_pages_stays_whole_in_the_original(tmp_path, tight):
+    texts = ("The first part of a sentence that continues", "on the next page and ends here.")
+    doc = pymupdf.open()
+    for i, text in enumerate(texts):
+        page = doc.new_page()
+        y, other = (400, 100) if i == 0 else (100, 400)  # at the foot of one page and the head of the next
+        page.insert_text((72, y), text, fontname="helv", fontsize=11)
+        if i == tight:  # boxed in: a longer text has nowhere to go
+            page.draw_rect(pymupdf.Rect(68, y - 14, 300, y + 4), color=(0, 0, 0), width=0.8)
+        page.insert_text((72, other), f"Another paragraph, on page {i + 1} only.", fontname="helv", fontsize=11)
+    doc.save(tmp_path / "split.pdf")
+    book = extract(tmp_path / "split.pdf")
+    block = next(b for b in book.blocks if len(b.parts) == 2)
+    others = [b for b in book.blocks if b.text.startswith("Another")]
+    tr = {block.id: "Uma frase traduzida bem mais comprida do que a original, com muitas palavras a mais, " * 4 + "fim.",
+          **{b.id: "Outro texto traduzido." for b in others}}
+    unplaced = {}
+    out = pymupdf.open(write_layout_pdf(book, tr, tmp_path / "out.pdf", unplaced))
+    for page, text in zip(out, texts, strict=True):
+        assert text in page.get_text() and "frase" not in page.get_text()
+        assert "Outro texto traduzido." in page.get_text()  # the rest of the page is translated
+    assert unplaced == {block.id: TOO_SMALL}
+
+
 def test_a_single_line_keeps_the_top_of_its_original_line(tmp_path):
     doc = pymupdf.open()
     page = doc.new_page()
