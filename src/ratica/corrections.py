@@ -5,11 +5,13 @@ brought back from the pairs CSV is: translating the book again keeps it. The PDF
 when they are written again, which needs no engine (``service.write_book``).
 
 In a scanned book, the moves the OCR seems to have misread are looked for in the background (``legality``) and shown
-with the move that fits; only the reader changes them.
+with the move that fits; only the reader changes them. When such a book was read again and a text corrected before reads
+otherwise now, the correction is offered for it.
 """
 import threading
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
+from difflib import SequenceMatcher
 
 import pymupdf
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QObject, QRectF, Qt, Signal
@@ -30,6 +32,7 @@ ALL, TO_CHECK, CORRECTED, SUSPECT = "all", "check", "corrected", "suspect"
 FILTERS = ((ALL, "All texts"), (TO_CHECK, "To check"), (CORRECTED, "Corrected"))
 COLUMNS = ("Page", "Original", "Translation", "")
 PAGE_DPI = 144  # sharp enough for the page pane of a large window
+ALIKE, SURELY_ALIKE = 0.8, 0.9  # how alike two readings of one text are, on the same page and when the page is not known
 ACCENT = QColor("#1c6a86")
 
 
@@ -46,6 +49,7 @@ class Row:
     reason: str
     places: int = 1
     suspects: list[Suspect] = field(default_factory=list)
+    earlier: str = ""  # what the reader made of this text when the book was read otherwise
 
     @property
     def corrected(self) -> bool:
@@ -76,8 +80,10 @@ class Row:
 
     @property
     def to_check(self) -> bool:
-        """Left in the source language, or corrected into other moves (the model's own are checked as they come)."""
-        return self.status == "kept_source" or (self.corrected and self.moves_differ)
+        """Left in the source language, or corrected into other moves (the model's own are checked as they come), or
+        corrected before the book was read again."""
+        return (self.status == "kept_source" or (self.corrected and self.moves_differ)
+                or bool(self.earlier) and not self.corrected)
 
     @property
     def label(self) -> str:
@@ -85,7 +91,9 @@ class Row:
             return tr("suspect move")
         if self.corrected:
             return tr("moves differ") if self.moves_differ else tr("corrected")
-        return tr("not translated") if self.status == "kept_source" else ""
+        if self.status == "kept_source":
+            return tr("not translated")
+        return tr("corrected before") if self.earlier else ""
 
 
 def moves_differ(original: str, translation: str) -> bool:
@@ -110,6 +118,27 @@ def suggest(row: Row, translation: str) -> tuple[Suspect, str] | None:
     return None
 
 
+def earlier_correction(block: Block, kept: list[tuple[str, str, int]]) -> str:
+    """Of the corrections of texts the book does not have any more (``JobStore.kept_corrections``), the one made of this
+    block as it was read before; "" when there is none."""
+    best, found = 0.0, ""
+    for src, out, page in kept:
+        if page not in (0, block.page):
+            continue
+        match = SequenceMatcher(None, src, block.text, autojunk=False)
+        least = ALIKE if page else SURELY_ALIKE
+        if match.real_quick_ratio() >= least and match.quick_ratio() >= least and (alike := match.ratio()) >= max(
+                least, best):
+            best, found = alike, out
+    return found
+
+
+def homeless_corrections(kept: list[tuple[str, str, int]], rows: list[Row]) -> list[tuple[str, str, int]]:
+    """Of the corrections ``kept``, those offered for no text, nor made of one again."""
+    placed = {r.earlier for r in rows} | {r.out for r in rows if r.corrected}
+    return [k for k in kept if k[1] not in placed]
+
+
 def rows_of(book: Book, store: JobStore, found: list[Suspect] = ()) -> list[Row]:
     """The translated texts of the book in reading order, each once: a running header is corrected in one place.
     Lines of moves alone are left out, unless a move in them is among the suspects ``found``, and so is a text that
@@ -124,8 +153,9 @@ def rows_of(book: Book, store: JobStore, found: list[Suspect] = ()) -> list[Row]
     first = {}
     for b in blocks:
         first.setdefault(b.text, b)
-    return [Row(b, *saved[b.id][1:], places[b.text], [s for _, s in sorted(suspect[b.text].items())])
-            for b in first.values()]
+    kept = store.kept_corrections()
+    return [Row(b, *saved[b.id][1:], places[b.text], [s for _, s in sorted(suspect[b.text].items())],
+                earlier_correction(b, kept)) for b in first.values()]
 
 
 class TextsModel(QAbstractTableModel):
@@ -250,6 +280,7 @@ class CorrectionsDialog(QDialog):
         super().__init__(parent)
         self.store = JobStore(db)
         self.book = book
+        self.kept = self.store.kept_corrections()
         self.finder = None
         self.complete = self.store.is_complete(book)
         self.changed = self.write_asked = False
@@ -354,6 +385,9 @@ class CorrectionsDialog(QDialog):
         self.suggestion_button.setToolTip(tr("Put the move that fits in the translation"))
         self.suggestion_button.clicked.connect(self._on_suggestion)
         moves.addWidget(self.suggestion_button)
+        self.earlier_button = QPushButton(tr("Your earlier correction"))
+        self.earlier_button.clicked.connect(lambda: self.editor.setPlainText(self.row.earlier))
+        moves.addWidget(self.earlier_button)
         moves.addStretch(1)
 
         editing = QWidget()
@@ -387,9 +421,26 @@ class CorrectionsDialog(QDialog):
         self.write_button.clicked.connect(self._on_write)
         row = QHBoxLayout()
         row.addWidget(hint, 1)
+        self.homeless = homeless_corrections(self.kept, self.model.rows)
+        if self.homeless:
+            other = QPushButton(tr("Other earlier corrections ({n})…", n=number(len(self.homeless))))
+            other.setToolTip(tr("Corrections made before the book was read again, of texts not found in it now"))
+            other.clicked.connect(self.show_homeless)
+            row.addWidget(other)
         row.addWidget(self.close_button)
         row.addWidget(self.write_button)
         return row
+
+    def show_homeless(self):
+        """The earlier corrections that no text of the book is offered, to be copied by hand."""
+        self.homeless_window = QDialog(self)
+        self.homeless_window.setWindowTitle(tr("Other earlier corrections"))
+        self.homeless_window.resize(700, 480)
+        text = QPlainTextEdit("\n\n".join(
+            (tr("Page {n}", n=page) + "\n" if page else "") + f"{src}\n→ {out}" for src, out, page in self.homeless))
+        text.setReadOnly(True)
+        QVBoxLayout(self.homeless_window).addWidget(text)
+        self.homeless_window.open()
 
     # --- the list ----------------------------------------------------------------------------------------------
     def refilter(self):
@@ -475,6 +526,10 @@ class CorrectionsDialog(QDialog):
         self.suggestion_button.setVisible(offer is not None)
         if offer:
             self.suggestion_button.setText(tr("Put {better} for {read}", better=offer[0].better, read=offer[0].read))
+        earlier = self.row.earlier if self.row and not self.row.corrected else ""
+        self.earlier_button.setVisible(bool(earlier) and one_line(self.editor.toPlainText()) != one_line(earlier))
+        self.earlier_button.setToolTip(tr("What you made of this text before the book was read again:\n{text}",
+                                          text=earlier))
 
     def _on_suggestion(self):
         offer = suggest(self.row, self.editor.toPlainText())

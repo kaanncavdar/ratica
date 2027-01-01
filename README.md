@@ -141,8 +141,12 @@ This fork translates chess books without touching a single move.
   the UB Mannheim installer, with the data of the book's language; elsewhere the `tesseract-ocr` package, or name
   the program in `RATICA_TESSERACT`). The pages are read once, in the book's language (told from a few pages read
   first, or `--source`), with the diagrams hidden from the OCR; the copy with the text layer is kept in Ratica's data
-  folder, under `ocr/`, and used again. `--no-ocr` leaves the scan as it is; `ratica fonts` says whether Tesseract
-  was found. A scan can also come with a text layer already made, for example by
+  folder, under `ocr/`, and used again. The reading can be paused, and goes on from the page it stopped at; a page that
+  cannot be read is left out and can be tried again. `--no-ocr` leaves the scan as it is; `ratica fonts` says whether
+  Tesseract was found. A translation stays with the copy it was made from: when a later version of Ratica reads scans
+  better, the window offers to read the pages again (`--reread`), and the corrections of texts that then read otherwise
+  are offered in *Correct text…*. The window also shows how much room the copies no translation uses take, and deletes
+  them. A scan can also come with a text layer already made, for example by
   [ChessVisionOFF](https://github.com/DarcioAlberico/ChessVisionOFF_Puro)
   (`cvoff-texto-pesquisavel book.pdf --piso 0`). Either way Ratica takes the diagrams from the page picture and
   writes an EPUB and a new PDF (never over the scanned image). The translation is only as good as the OCR: prose is
@@ -156,8 +160,13 @@ This fork translates chess books without touching a single move.
   model is sure of them, tells by their shape the ones the model confuses ("=", □, the zugzwang ring ⨀, the
   compensation sign drawn as "=" over "∞", the brackets of "[17.♗e5!?]") and writes a check's dagger as †, and
   puts back the "!?" that Tesseract misreads: in 12 measured books, 186 of 194 evaluation signs come out right, and
-  none is added where the book has none.
+  none is added where the book has none. Figurines are only written in books printed with them: in a book printed with
+  letters, or in Cyrillic, the piece stays a letter.
   `ratica fonts` says whether the model is there.
+- **Scans with garbled moves**: most OCR programs know no figurines, and leave scans whose text has hardly a whole move.
+  The window points such a book out and, if you ask, reads three pages again to compare; only when that reads many more
+  moves does it offer to read the book again (`--reread` does the same; `--no-reread` goes back to the scan's own text).
+  Your PDF is never changed.
 - **Your own glossary**: *Glossary → Edit…* in the app says how a term is to be translated in all your books
   ("outpost" → "casa forte"), typed or read from a table (.csv, .xlsx, .ods). Your terms come before the ones Ratica
   brings. Translating a book again then redoes only the texts that have the terms you changed. The command line uses

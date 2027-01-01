@@ -280,9 +280,19 @@ def test_the_language_is_told_from_the_pages(tmp_path, home):
     pdf = _scanned_book(tmp_path)
     doc = pymupdf.open(pdf)
     installed = textocr.installed_languages(exe)
-    assert textocr.choose_language(exe, doc, [0], installed) == "eng"
-    assert textocr.choose_language(exe, doc, [0], installed, source="en") == "eng"
-    assert textocr.choose_language(exe, doc, [0], {"eng"}, source="es") == "eng"  # no Spanish data: English
+    assert textocr.survey(exe, doc, [0], installed).lang == "eng"
+    assert textocr.survey(exe, doc, [0], installed, source="en").lang == "eng"
+    assert textocr.survey(exe, doc, [0], {"eng"}, source="es").lang == "eng"  # no Spanish data: English
+
+
+def test_what_the_pieces_are_printed_with_is_told_from_the_pages(tmp_path, home, monkeypatch):
+    exe = _tesseract_with("eng")
+    doc = pymupdf.open(_scanned_book(tmp_path, 2))
+    seen = []
+    monkeypatch.setattr(glyph_ocr, "family", lambda pages, model: seen.append((len(pages), model)) or "letters")
+    told = textocr.survey(exe, doc, [0, 1], {"eng"}, "en", glyphs="model")
+    assert told == ("letters", "eng") and seen == [(2, "model")]
+    assert textocr.survey(exe, doc, [0, 1], {"eng"}, "en") == ("", "eng")  # no model to see them with
 
 
 def test_another_source_language_reads_the_pages_again(tmp_path, home):
@@ -337,8 +347,10 @@ def test_with_the_glyph_model_the_words_tesseract_read_are_put_right(tmp_path, h
     _tesseract_with("eng")
     seen = []
 
-    def fix(layer, hocr, gray, model):  # stands in for the network: "knight" is the word it reads otherwise
-        seen.append((model, "knight" in hocr, gray.shape))
+    monkeypatch.setattr(glyph_ocr, "family", lambda pages, model: "figurine")
+
+    def fix(layer, hocr, gray, model, book):  # stands in for the network: "knight" is the word it reads otherwise
+        seen.append((model, "knight" in hocr, gray.shape, book))
         old, new = ("knight ".encode("utf-16-be").hex().upper().encode(),
                     "KNIGHT ".encode("utf-16-be").hex().upper().encode())
         with pymupdf.open("pdf", layer) as doc:  # Tesseract's page stream is compressed
@@ -350,12 +362,12 @@ def test_with_the_glyph_model_the_words_tesseract_read_are_put_right(tmp_path, h
     monkeypatch.setattr(glyph_ocr, "load", lambda: "model")
     monkeypatch.setattr(glyph_ocr, "fix_figurines", fix)
     copy = textocr.readable(_scanned_book(tmp_path))
-    assert seen == [("model", True, (3509, 2480))]  # the page Tesseract read, at its 300 dpi
+    assert seen == [("model", True, (3509, 2480), ("figurine", "eng"))]  # the page Tesseract read, at its 300 dpi
     book = extract(copy)
     assert "KNIGHT" in " ".join(b.text for b in book.blocks)
     assert any("figurines were read again with ChessVisionOFF's glyph model" in w for w in book.warnings)
     info = textocr.reading(pymupdf.open(copy))
-    assert info["glifos"] and info["figurinhas"] == 1
+    assert info["glifos"] and info["figurinhas"] == 1 and info["familia"] == "figurine"
 
 
 def test_a_glyph_model_put_in_later_reads_the_book_again(tmp_path, home):

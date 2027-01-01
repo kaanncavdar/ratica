@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pymupdf
 
-from . import boardfonts, diagram_ocr, hardware, install, paths, styles, textocr
+from . import boardfonts, copies, diagram_ocr, hardware, install, paths, styles, textocr
 from .docmodel import Book, count_words
 from .engine import Engine, EngineConfig, made_with, make_translator
 from .extract import extract
@@ -136,6 +136,17 @@ def _downloads() -> list[Path]:
 
 def _files(path: Path) -> list[Path]:
     return [f for f in path.rglob("*") if f.is_file()] if path.is_dir() else [path] if path.is_file() else []
+
+
+def copies_size(but: Path | None = None) -> int:
+    """Bytes taken by the copies of scanned books that no translation uses (``but``: the one of the open book)."""
+    return sum(f.stat().st_size for d in copies.unused(but) for f in _files(d))
+
+
+def remove_copies(but: Path | None = None):
+    """Delete the copies ``copies_size`` counts: those books are read again when they are opened."""
+    for d in copies.unused(but):
+        copies.drop(d)
 
 
 def downloads_size() -> int:
@@ -261,7 +272,8 @@ def translate_pdf(pdf, lang: str, settings: Settings | None = None, out_dir=None
     out_dir = Path(out_dir) if out_dir else pdf.parent
     work = work_dir(pdf, out_dir, lang)
     name = work.name.removesuffix(f".{lang}.ratica")  # the book's name, or "name (2)" beside another of that name
-    book = _book_to_translate(pdf, source, ocr, should_stop, book)
+    used = copy_used(pdf, out_dir, lang)
+    book = _book_to_translate(pdf, source, ocr, should_stop, book, used)
     if book is None:  # paused while reading the scanned pages
         return {"finished": False, "pdf": None, "epub": None, "report": None, "pairs": None, "seconds": 0.0}
     if board is not None:
@@ -269,6 +281,9 @@ def translate_pdf(pdf, lang: str, settings: Settings | None = None, out_dir=None
     store = JobStore(work / "job.sqlite")
     made = made_with(source, lang, _model_name(settings))
     terms = own_terms.load(source, lang)  # the reader's glossary, which the translator reads too
+    if ocr:  # the job goes on from this copy from now on, whatever version of Ratica opens it
+        key = copies.key_of(book.source)
+        copies.use(key, pdf, work, store.use_copy(key))
     store.load(book, keep_terms, made, terms)  # here: what is left to ask tells whether the engine is needed at all
     if redo_where:
         store.redo_where(redo_where)
@@ -290,6 +305,7 @@ def translate_pdf(pdf, lang: str, settings: Settings | None = None, out_dir=None
         _learn(settings, sum(count_words(src) for src in to_ask), result["seconds"])
         _write_outputs(book, store, result, out_dir / f"{name}.{lang}", source, lang, notation_style,
                        reflow_pdf or book.scanned, board, on_stage)
+    store.close()  # the folder can be moved with the book while Ratica is open
     return result
 
 
@@ -330,9 +346,41 @@ def _board(diagram_font: str, frame: str, coordinates: bool):
     return board.styled(frame, coordinates)
 
 
-def _book_to_translate(pdf: Path, source: str, ocr: bool, should_stop, book: Book | None) -> Book | None:
+def copy_used(pdf: Path, out_dir: Path, lang: str) -> str:
+    """The copy of a scanned book its translation in ``out_dir`` was made from (``textocr.readable``'s ``used``); ""
+    when there is no translation yet, or the reader asked for the book to be read again (``read_anew``)."""
+    db = job_dir(pdf, out_dir, lang) / "job.sqlite"
+    if not db.exists():
+        return ""
+    store = JobStore(db)
+    try:
+        key = store.copy_used()
+    finally:
+        store.close()
+    if key:  # the job may have been moved since: the copy knows where it is from now on
+        copies.use(key, Path(pdf), db.parent)
+    if key is None:  # a job of before this was recorded: it used the copy of the version it was made with
+        old = textocr.older_copy(pdf)
+        key = copies.key_of(old) if old else ""
+    return key
+
+
+def read_anew(pdf: Path, out_dir: Path, lang: str):
+    """The book was read again at the reader's request: its translation goes on from the new copy. What was translated
+    stays, text by text, and the corrections of the texts that read otherwise now are offered again."""
+    db = job_dir(pdf, out_dir, lang) / "job.sqlite"
+    if db.exists():
+        store = JobStore(db)
+        try:
+            store.leave_copy()
+        finally:
+            store.close()
+
+
+def _book_to_translate(pdf: Path, source: str, ocr: bool, should_stop, book: Book | None, used: str = ""
+                       ) -> Book | None:
     """The book with its text: a scan read with Tesseract first. None when stopped while reading it."""
-    text_pdf = textocr.readable(pdf, source, should_stop=should_stop) if ocr else pdf
+    text_pdf = textocr.readable(pdf, source, should_stop=should_stop, used=used) if ocr else pdf
     if ocr and should_stop and should_stop() and textocr.left_unread(pdf, text_pdf):
         return None
     if book is None or book.source != str(text_pdf):
