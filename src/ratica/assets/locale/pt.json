@@ -212,7 +212,13 @@
   "Copies of scanned books no translation uses: {size} GB": "Cópias de livros escaneados sem tradução: {size} GB",
   "Your earlier correction": "Sua correção anterior",
   "What you made of this text before the book was read again:\n{text}": "O que você escreveu para este texto antes de o livro ser relido:\n{text}",
-  "corrected before": "corrigido antes"
+  "corrected before": "corrigido antes",
+  "The pages tried have too few moves to tell. The text this PDF has is used as it is.": "As páginas testadas têm poucos lances para decidir. O texto deste PDF será usado como está.",
+  "Your corrections of texts that then read otherwise stay in “Correct text…”.": "Suas correções de textos que mudarem continuam em “Corrigir texto…”.",
+  "Other earlier corrections ({n})…": "Outras correções anteriores ({n})…",
+  "Corrections made before the book was read again, of texts not found in it now": "Correções feitas antes de o livro ser relido, de textos que não aparecem mais nele",
+  "Other earlier corrections": "Outras correções anteriores",
+  "Page {n}": "Página {n}"
  },
  "messages": {
   "This PDF cannot be read: it is protected by a password. Open it in a PDF reader, save a copy without the password, and choose that copy.": "Não foi possível ler este PDF: ele é protegido por senha. Abra-o num leitor de PDF, salve uma cópia sem a senha e escolha essa cópia.",

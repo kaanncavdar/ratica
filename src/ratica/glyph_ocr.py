@@ -130,6 +130,7 @@ WHOLE_MOVE = re.compile(r"[(\[]*(?:\d+[.…]*)?(?:[KQRBN" + FIGURINES + r"](?:[a
 # What may come after a move's last square: marks, then something Tesseract may have made of a sign, then what closes.
 SIGN_TAIL = re.compile(r"([!?]*)([^!?" + re.escape(CLOSING) + r"]{1,3})([" + re.escape(CLOSING) + r"]*)$")
 TAIL_SIGNS = "±∓⩲⩱∞□△→↑⇄⯹"  # … the signs looked for there: not a ring, which a letter may look like
+A_CHECK = re.compile(r"[+†‡#](?![=\-–—_/])")  # a check or a mate, which stays; "+=" is a sign misread whole
 NO_SIGN = ("#", "+-", "-+", "—+", "+—", "–+", "+–")  # … unless it is a sign Tesseract does read
 PIECE_PLACE = re.compile(r"[(\[]*(?:\d+[.…]+)?")  # what comes before the piece of a move
 LATIN_PIECE = re.compile(r"[A-Z](?=\S)")
@@ -961,15 +962,18 @@ def _put_signs(words: list[Word], new_text: dict[int, str], tries: dict[int, lis
 def _signs_after(words: list[Word], new_text: dict[int, str], gray: np.ndarray, model: GlyphClassifier
                  ) -> dict[int, str]:
     """The words whose move is followed by something that is neither a mark, a check nor a sign, where the network sees
-    an evaluation sign (``SIGN_SURE``): index of the word -> its text with the sign ("♗e6F" -> "♗e6∓"). The move is
-    not touched, and the word's glyphs are cut in each way (``CUTS``) until one shows the sign."""
+    an evaluation sign (``SIGN_SURE``): index of the word -> its text with the sign ("♗e6F" -> "♗e6∓"). The move and
+    its check are not touched, and the word's glyphs are cut in each way (``CUTS``) until one shows the sign."""
     tails = {}
     for i, word in enumerate(words):
         text = new_text.get(i, word.text)
         ends = list(MOVE_END.finditer(text))
-        tail = ends and SIGN_TAIL.match(text[ends[-1].end():])
+        end = ends[-1].end() if ends else 0
+        check = A_CHECK.match(text, end)
+        end = check.end() if check else end
+        tail = ends and SIGN_TAIL.match(text[end:])
         if tail and tail[2] not in NO_SIGN and not any(c in RARE_SIGNS for c in tail[2]):
-            tails[i] = text[:ends[-1].end()] + tail[1], tail[3]
+            tails[i] = text[:end] + tail[1], tail[3]
     out, count = {}, {}
     for depth in CUTS:
         todo = _cut_anew(gray, {i: words[i].box for i in tails if i not in out}, depth, count)

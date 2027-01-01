@@ -329,11 +329,17 @@ def _reread(pdf: Path) -> bool:
     return decision(pdf) == copies.REREAD
 
 
-def current_path(pdf: Path) -> Path:
+def current_path(pdf: Path, source: str | None = None) -> Path:
     """Where the copy that this version makes of ``pdf`` is, or would be: one place for the pages with no text read, and
-    another for those with a text layer read again too."""
+    another for those with a text layer read again too. Read in another language than ``source`` and used by a
+    translation, it stays, and ``source`` has a place of its own."""
     path = cache_path(pdf)
-    return path.parent.with_name(path.parent.name + "-r") / path.name if _reread(pdf) else path
+    if _reread(pdf):
+        path = path.parent.with_name(path.parent.name + "-r") / path.name
+    want = _asked(source)
+    if want and path.exists() and _read_of(path).get("lingua") != want and copies.in_use(path.parent):
+        return path.parent.with_name(f"{path.parent.name}-{want}") / path.name
+    return path
 
 
 def reading(doc) -> dict | None:
@@ -374,7 +380,8 @@ def searchable(pdf, source: str | None = None, on_progress=None, should_stop=Non
         if not pages:
             return None
         glyphs = glyph_ocr.load()
-        kept = _Kept(pdf, source)
+        out = current_path(pdf, source)
+        kept = _Kept(pdf, out.parent, source)
         book = kept.book() or survey(exe, doc, pages, installed, source, glyphs)
         failed = _read_pages(exe, doc, pages, book, glyphs, kept, on_progress, should_stop)
         if failed is None:
@@ -383,7 +390,7 @@ def searchable(pdf, source: str | None = None, on_progress=None, should_stop=Non
         boards, changed = _lay_over(doc, read, kept, layers.book_words(doc, layered))
         info = {"unidade": "pt", "ocr": "tesseract", "lingua": book.lang, "familia": book.family, "lidas": read,
                 "falharam": failed, "figurinhas": changed, "glifos": glyphs is not None, "paginas": boards}
-        out = _saved_copy(doc, pdf, info)
+        _save_copy(doc, out, info)
     if not failed:
         kept.clear()
     return out
@@ -394,9 +401,9 @@ class _Kept:
     with, and of each page its text-only PDF, the boxes of its diagrams and how many words the glyph model changed.
     ``source`` is the language they are asked for in."""
 
-    def __init__(self, pdf: Path, source: str | None):
+    def __init__(self, pdf: Path, place: Path, source: str | None):
         self.pdf = pdf
-        self.folder = current_path(pdf).parent / f"{pdf.stem}.pages"
+        self.folder = place / f"{pdf.stem}.pages"
         self.asked = _asked(source)
 
     def book(self) -> glyph_ocr.Print | None:
@@ -449,7 +456,7 @@ def _lay_over(doc, pages: list[int], kept: _Kept, known: set[str]) -> tuple[dict
                 if not layers.keeps_prose(page.get_text(), text[0].get_text(), known) or not layers.take_off(doc, i):
                     continue
                 page = doc[i]
-            page.show_pdf_page(page.rect, text, 0, overlay=True)
+            page.show_pdf_page(page.rect * page.derotation_matrix, text, 0, overlay=True, rotate=page.rotation)
         boxes[str(i)] = boards
         changed += words
     return boxes, changed
@@ -515,17 +522,15 @@ def _tesseract_page(exe, tmp: str, lang: str, i: int) -> tuple[bytes, str]:
     return base.with_suffix(".pdf").read_bytes(), base.with_suffix(".hocr").read_text(encoding="utf-8")
 
 
-def _saved_copy(doc, pdf: Path, info: dict) -> Path:
-    """``doc`` saved as the copy of ``pdf`` (``cache_path``), with what Ratica read in it (``info``)."""
+def _save_copy(doc, out: Path, info: dict):
+    """``doc`` saved as the copy ``out``, with what Ratica read in it (``info``)."""
     if scanned.RATICA_DIAGRAMS in doc.embfile_names():
         doc.embfile_del(scanned.RATICA_DIAGRAMS)
     doc.embfile_add(scanned.RATICA_DIAGRAMS, json.dumps(info).encode("utf-8"))
-    out = current_path(pdf)
     out.parent.mkdir(parents=True, exist_ok=True)
     part = out.with_suffix(".part")
     doc.save(part, garbage=3, deflate=True)
     part.replace(out)
-    return out
 
 
 def unread(copy: Path) -> list[int]:
@@ -547,12 +552,13 @@ def _ready(pdf: Path, source: str | None, used: str) -> Path | None:
             if not unread_pages(doc):
                 return pdf
         used = ""
-    place, current = copies.folder() / used, current_path(pdf)
+    place, current = copies.folder() / used, current_path(pdf, source)
     mine = copies.copy_in(place) if used else None
     if mine is not None and not copies.made_of(place, pdf) and mine != older_copy(pdf):
         mine = None  # another book was put at the PDF's place
-    others = copies.used_copy(pdf) if decision(pdf) != copies.KEEP else None
-    return next((c for c in (mine, current if current.exists() else None, others)
+    others = [c for c in copies.used_copies(pdf) if not (copies.is_reread(copies.key_of(c))
+                                                         and decision(pdf) == copies.KEEP)]
+    return next((c for c in (mine, current if current.exists() else None, *others)
                  if c is not None and _in_language(c, source)), None)
 
 
@@ -584,9 +590,10 @@ def left_unread(pdf, text_pdf) -> bool:
         return bool(unread_pages(doc)) or _reread(pdf) and not current_path(pdf).exists()
 
 
-def incomplete(pdf) -> bool:
+def incomplete(pdf, source: str | None = None) -> bool:
     """The reading of the book's pages was stopped: some of them are kept, for a copy that is not made yet, or none."""
-    return not current_path(Path(pdf)).exists() or bool(unread(current_path(Path(pdf))))
+    current = current_path(Path(pdf), source)
+    return not current.exists() or bool(unread(current))
 
 
 def ready(pdf, used: str) -> Path | None:
@@ -600,7 +607,8 @@ def outdated(pdf, text_pdf) -> bool:
     text_pdf = Path(text_pdf)
     if copies.key_of(text_pdf) == copies.THE_PDF or find_tesseract() is None:
         return False
-    return text_pdf != current_path(Path(pdf)) or bool(unread(text_pdf))
+    now, mine = current_path(Path(pdf)).parent.name, text_pdf.parent.name
+    return mine not in (now, f"{now}-{_read_of(text_pdf).get('lingua')}") or bool(unread(text_pdf))
 
 
 def readable(pdf, source: str | None = None, on_progress=None, should_stop=None, used: str = "",
@@ -611,7 +619,7 @@ def readable(pdf, source: str | None = None, on_progress=None, should_stop=None,
     made it. ``again`` reads the book as this version does, and the pages that could not be read before."""
     pdf = Path(pdf)
     if again:
-        current = current_path(pdf)
+        current = current_path(pdf, source)
         ready = current if current.exists() and not unread(current) and _in_language(current, source) else None
     else:
         ready = _ready(pdf, source, used)

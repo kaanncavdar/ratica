@@ -639,7 +639,8 @@ class MainWindow(QMainWindow):
         self.busy = False
         self.book = book
         chess = is_chess_book(self.book)
-        self.book_info.setText(_book_info(self.book, chess) + offers)
+        self.book_line = _book_info(self.book, chess) + offers
+        self.book_info.setText(self.book_line)
         for w in self._chess_widgets():
             w.setVisible(chess)
         sample = " ".join(b.text for b in self.book.blocks if b.translatable)[:20000]
@@ -679,8 +680,11 @@ class MainWindow(QMainWindow):
         self.status.setText("")
         self._refresh()
         if not trial.better and not trial.missing:
-            reread.choose(self.pdf, False, trial)
-            self.status.setText(tr("A new reading is not better than the text this PDF has, which is used as it is."))
+            if trial.family:
+                reread.choose(self.pdf, False, trial)
+            self.status.setText(
+                tr("A new reading is not better than the text this PDF has, which is used as it is.") if trial.family else
+                tr("The pages tried have too few moves to tell. The text this PDF has is used as it is."))
             return
         text, button = self._reading_question(trial)
         box = QMessageBox(QMessageBox.Icon.Question, "Ratica", text, parent=self)
@@ -706,7 +710,9 @@ class MainWindow(QMainWindow):
                                         language=tr(LANGUAGES.get(trial.lang, trial.lang)))}[trial.missing]
             return f"{garbled} {lack}", tr("How to install")
         return " ".join((garbled, tr("Reading it again takes {time} and can be paused. The book comes out typeset "
-                                     "anew, as an EPUB and a new PDF.", time=_fmt_minutes(trial.seconds)))), tr("Read again")
+                                     "anew, as an EPUB and a new PDF.", time=_fmt_minutes(trial.seconds)),
+                         *([tr("Your corrections of texts that then read otherwise stay in “Correct text…”.")]
+                           if self._done_ids() else []))), tr("Read again")
 
     def read_scan(self, pages: int = 0, again: bool = False):
         """Read a scanned book's pages with Tesseract in the background, then open the copy with their text. ``again``:
@@ -721,15 +727,15 @@ class MainWindow(QMainWindow):
         self.pause_button.setVisible(True)
         self.pause_button.setEnabled(True)
         self._refresh()
-        pdf, lang = self.pdf, self.target()
+        pdf, lang, source = self.pdf, self.target(), self.source() if again else None
 
         def work():
             try:
                 used = "" if again else copy_used(pdf, pdf.parent, lang)
-                textocr.readable(pdf, on_progress=lambda d, t: self.bridge.log.emit(
+                textocr.readable(pdf, source, on_progress=lambda d, t: self.bridge.log.emit(
                     tr("Reading the scanned pages: {done} of {total}", done=d, total=t)),
                     should_stop=lambda: self.pause_requested, used=used, again=again)
-                if self.pause_requested and textocr.incomplete(pdf):
+                if self.pause_requested and textocr.incomplete(pdf, source):
                     self.bridge.done.emit(("scan paused", again))
                     return
                 if again:
@@ -980,8 +986,7 @@ class MainWindow(QMainWindow):
         self._still_bar(False)
         self._end_reading()
         self.status.setText(message)
-        if self.book is None:
-            self.book_info.setText("")
+        self.book_info.setText("" if self.book is None else self.book_line)
         self._refresh()
         self._warn(message)
 

@@ -218,3 +218,16 @@ def test_a_correction_of_before_the_book_was_read_again_is_offered(qtbot, book):
     assert d.editor.toPlainText() == "O cavalo quer o centro." and d.earlier_button.isHidden()
     d.save()
     assert d.row.corrected and JobStore(book[2]).entries()[d.row.block.id][1] == "O cavalo quer o centro."
+
+
+def test_an_earlier_correction_that_fits_no_text_can_still_be_seen(qtbot, book):
+    from PySide6.QtWidgets import QPlainTextEdit
+    assert _dialog(qtbot, book).homeless == []
+    store = JobStore(book[2])
+    store.db.execute("INSERT INTO corrected (hash, src, out, page) VALUES ('h', 'Gone.', 'Sumiu.', 2)")
+    store.db.commit()
+    store.close()
+    d = _dialog(qtbot, book)
+    assert d.homeless == [("Gone.", "Sumiu.", 2)]
+    d.show_homeless()
+    assert "Page 2\nGone.\n→ Sumiu." in d.homeless_window.findChild(QPlainTextEdit).toPlainText()

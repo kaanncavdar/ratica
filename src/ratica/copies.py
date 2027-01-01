@@ -86,12 +86,15 @@ def use(key: str, pdf: Path, job: Path, before: str = ""):
     if key == THE_PDF or not place.is_dir():
         return
     unsaid = not read_json(place / ABOUT)  # made before copies said who uses them
+    if not unsaid and not made_of(place, pdf):  # another book was put at the PDF's place
+        return
     begin(place, pdf)
     about = read_json(place / ABOUT)
+    now = {**about, "pdf": str(pdf.resolve()), "jobs": sorted({*about["jobs"], str(job.resolve())})}
     if unsaid:
-        about["others"] = True
-    if str(job.resolve()) not in about["jobs"]:
-        _write_json(place / ABOUT, {**about, "jobs": [*about["jobs"], str(job.resolve())]})
+        now["others"] = True
+    if now != about:
+        _write_json(place / ABOUT, now)
 
 
 def _leave(place: Path, job: Path):
@@ -117,28 +120,33 @@ def drop(place: Path):
 
 
 def in_use(place: Path) -> bool:
-    """A translation uses the folder's copy, or may: a copy that does not say, or a job on a disk not connected."""
+    """A translation uses the folder's copy, or may: a copy that does not say, or a job that is gone together with its
+    book, which were moved, or are on a disk not connected. They say where they are when they are opened (``use``)."""
     about = read_json(place / ABOUT)
     if not about or about.get("others"):
         return True
-    return any((Path(j) / "job.sqlite").exists() or not Path(Path(j).anchor).exists() for j in about.get("jobs", []))
+    jobs = about.get("jobs", [])
+    return any((Path(j) / "job.sqlite").exists() for j in jobs) or bool(jobs) and not Path(about["pdf"]).exists()
 
 
-def used_copy(pdf: Path) -> Path | None:
-    """A copy of ``pdf`` some translation uses, whatever version made it."""
-    for about in folder().glob(f"*/{ABOUT}"):
-        if read_json(about).get("jobs") and made_of(about.parent, pdf) and in_use(about.parent):
-            copy = copy_in(about.parent)
-            if copy is not None:
-                return copy
-    return None
+def used_copies(pdf: Path) -> list[Path]:
+    """The copies of ``pdf`` that translations use, whatever version made them, the latest first."""
+    found = [copy_in(about.parent) for about in folder().glob(f"*/{ABOUT}")
+             if read_json(about).get("jobs") and made_of(about.parent, pdf) and in_use(about.parent)]
+    return sorted(filter(None, found), key=lambda f: f.stat().st_mtime_ns, reverse=True)
+
+
+def is_reread(key: str) -> bool:
+    """The copy has the text layer of the scan replaced (``textocr.current_path``)."""
+    return "r" in key.split("-")[1:]
 
 
 def unused(but: Path | None = None) -> list[Path]:
-    """The folders of the copies no translation uses, ``but`` the one of the book that is open."""
+    """The folders of the copies no translation uses, ``but`` the one of the book that is open. A reading that was
+    paused is none of them: it is small, and is to be gone on with."""
     if not folder().is_dir():
         return []
-    return [d for d in sorted(folder().iterdir()) if d.is_dir() and not in_use(d)
+    return [d for d in sorted(folder().iterdir()) if d.is_dir() and copy_in(d) and not in_use(d)
             and (but is None or d != Path(but).parent)]
 
 

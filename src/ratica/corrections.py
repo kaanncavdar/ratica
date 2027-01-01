@@ -133,6 +133,12 @@ def earlier_correction(block: Block, kept: list[tuple[str, str, int]]) -> str:
     return found
 
 
+def homeless_corrections(kept: list[tuple[str, str, int]], rows: list[Row]) -> list[tuple[str, str, int]]:
+    """Of the corrections ``kept``, those offered for no text, nor made of one again."""
+    placed = {r.earlier for r in rows} | {r.out for r in rows if r.corrected}
+    return [k for k in kept if k[1] not in placed]
+
+
 def rows_of(book: Book, store: JobStore, found: list[Suspect] = ()) -> list[Row]:
     """The translated texts of the book in reading order, each once: a running header is corrected in one place.
     Lines of moves alone are left out, unless a move in them is among the suspects ``found``, and so is a text that
@@ -274,6 +280,7 @@ class CorrectionsDialog(QDialog):
         super().__init__(parent)
         self.store = JobStore(db)
         self.book = book
+        self.kept = self.store.kept_corrections()
         self.finder = None
         self.complete = self.store.is_complete(book)
         self.changed = self.write_asked = False
@@ -414,9 +421,26 @@ class CorrectionsDialog(QDialog):
         self.write_button.clicked.connect(self._on_write)
         row = QHBoxLayout()
         row.addWidget(hint, 1)
+        self.homeless = homeless_corrections(self.kept, self.model.rows)
+        if self.homeless:
+            other = QPushButton(tr("Other earlier corrections ({n})…", n=number(len(self.homeless))))
+            other.setToolTip(tr("Corrections made before the book was read again, of texts not found in it now"))
+            other.clicked.connect(self.show_homeless)
+            row.addWidget(other)
         row.addWidget(self.close_button)
         row.addWidget(self.write_button)
         return row
+
+    def show_homeless(self):
+        """The earlier corrections that no text of the book is offered, to be copied by hand."""
+        self.homeless_window = QDialog(self)
+        self.homeless_window.setWindowTitle(tr("Other earlier corrections"))
+        self.homeless_window.resize(700, 480)
+        text = QPlainTextEdit("\n\n".join(
+            (tr("Page {n}", n=page) + "\n" if page else "") + f"{src}\n→ {out}" for src, out, page in self.homeless))
+        text.setReadOnly(True)
+        QVBoxLayout(self.homeless_window).addWidget(text)
+        self.homeless_window.open()
 
     # --- the list ----------------------------------------------------------------------------------------------
     def refilter(self):

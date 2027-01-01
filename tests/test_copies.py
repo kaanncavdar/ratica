@@ -266,7 +266,7 @@ def test_a_job_on_a_disk_that_is_not_there_still_uses_its_copy(tmp_path, reader)
     away = next(f"{d}:\\books\\a.pt.ratica" for d in "QXYZ" if not Path(f"{d}:\\").exists()) if os.name == "nt" else None
     if away is None:
         pytest.skip("drives are Windows'")
-    (copy.parent / copies.ABOUT).write_text(json.dumps({**about, "jobs": [away]}), encoding="utf-8")
+    (copy.parent / copies.ABOUT).write_text(json.dumps({**about, "pdf": away[:-9] + ".pdf", "jobs": [away]}), encoding="utf-8")
     assert copies.in_use(copy.parent)
 
 
@@ -375,3 +375,87 @@ def test_the_command_line_reads_again_only_what_is_worth_it(garbled, reader, fak
     assert main(args) == 0 and reader.read == []  # from the copy it has now
     assert main([*args, "--no-reread"]) == 0
     assert service.copy_used(garbled, tmp_path / "o", "tr") == copies.THE_PDF
+
+
+# --- what a review found ---------------------------------------------------------------------------------------------
+def test_no_reread_changes_nothing_for_a_scan_without_a_text_layer(translated, reader, fake_llama):
+    from ratica.cli import main
+    pdf, job = translated
+    used = service.copy_used(pdf, pdf.parent, "pt")
+    assert main(["translate", str(pdf), "--source", "en", "--to", "pt", "--server-url", fake_llama[0], "--no-reread"]) == 0
+    assert reader.read == [] and service.copy_used(pdf, pdf.parent, "pt") == used
+    store = JobStore(job / "job.sqlite")
+    assert len(store.reviewed()) == 1
+    store.close()
+
+
+def test_a_book_moved_with_its_translation_keeps_its_copy(translated, tmp_path, reader):
+    pdf, job = translated
+    copy = copies.copy_in(copies.folder() / service.copy_used(pdf, pdf.parent, "pt"))
+    new = tmp_path / "shelf"
+    new.mkdir()
+    job.rename(new / job.name)
+    assert copies.unused() == [copy.parent]  # the translation alone is gone: it was deleted
+    moved = pdf.rename(new / pdf.name)
+    assert copies.unused() == []  # its book too: they were moved
+    assert textocr.pending(moved, service.copy_used(moved, new, "pt")) == 0
+    _scan(pdf, 2)  # another book at the old place
+    assert copies.unused() == [] and copy.exists()
+
+
+def test_another_source_language_leaves_the_copy_a_translation_uses(translated, reader, monkeypatch):
+    pdf, job = translated
+    monkeypatch.setattr(textocr, "VERSION", 8)
+    used = copies.copy_in(copies.folder() / service.copy_used(pdf, pdf.parent, "pt"))
+    spanish = textocr.readable(pdf, "es")
+    assert textocr.reading(pymupdf.open(spanish))["lingua"] == "spa" and spanish != used
+    assert textocr.reading(pymupdf.open(used))["lingua"] == "eng"
+    reader.read.clear()
+    assert textocr.readable(pdf, "es") == spanish and reader.read == [] and not textocr.outdated(pdf, spanish)
+
+
+def test_reread_reads_the_pages_with_no_text_of_a_mixed_book(tmp_path, reader, garbled, fake_llama, monkeypatch):
+    from ratica.cli import main
+    monkeypatch.setattr(glyph_ocr, "family", lambda pages, model: "letters")
+    mixed = tmp_path / "mixed.pdf"
+    with pymupdf.open(garbled) as doc, pymupdf.open(_scan(tmp_path / "blank.pdf", 3)) as blank:
+        doc.insert_pdf(blank)
+        doc.save(mixed)
+    args = ["translate", str(mixed), "--source", "en", "--to", "tr", "--server-url", fake_llama[0]]
+    version = textocr.VERSION
+    monkeypatch.setattr(textocr, "VERSION", version - 1)
+    assert main(args) == 0
+    monkeypatch.setattr(textocr, "VERSION", version)
+    old = service.copy_used(mixed, tmp_path, "tr")
+    assert main([*args, "--reread"]) == 0
+    now = service.copy_used(mixed, tmp_path, "tr")
+    assert now != old and not copies.is_reread(now)
+    with pymupdf.open(copies.copy_in(copies.folder() / now)) as doc:
+        assert textocr.reading(doc)["lidas"] == [5, 6, 7] and "li)f3" in doc[0].get_text()
+
+
+def test_a_reading_that_was_paused_is_not_deleted_with_the_copies(tmp_path, reader):
+    done = []
+    textocr.searchable(_scan(tmp_path / "a.pdf", 6), "en", lambda n, t: done.append(n), lambda: len(done) >= 2)
+    assert copies.unused() == []
+
+
+@pytest.mark.parametrize("turn", [0, 90, 180, 270])
+def test_the_text_is_laid_where_it_is_printed_on_a_turned_page(tmp_path, reader, turn):
+    """The page is stored turned and shown upright: Tesseract reads it as shown, 300 x 400 points."""
+    doc = pymupdf.open()
+    for _ in range(2):
+        page = doc.new_page(width=300 if turn % 180 == 0 else 400, height=400 if turn % 180 == 0 else 300)
+        pix = pymupdf.Pixmap(pymupdf.csGRAY, pymupdf.IRect(0, 0, 60, 80), False)
+        pix.set_rect(pix.irect, (240,))
+        page.insert_image(page.rect, pixmap=pix, keep_proportion=False)
+        page.set_rotation(turn)
+    doc.save(tmp_path / "t.pdf")
+    read = pymupdf.open("pdf", reader.page("x", "", "eng", 0)[0])[0].get_text("words")
+    with pymupdf.open(textocr.readable(tmp_path / "t.pdf", "en")) as copy:
+        page = copy[0]
+        laid = page.get_text("words")
+        assert [w[4] for w in laid] == [w[4] for w in read]
+        for w, r in zip(laid, read):
+            box = (pymupdf.Rect(w[:4]) * page.rotation_matrix).normalize()
+            assert max(abs(a - b) for a, b in zip(box, r[:4])) < 1.5

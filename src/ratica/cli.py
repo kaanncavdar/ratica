@@ -14,7 +14,9 @@ import sys
 import time
 from pathlib import Path
 
-from . import (__version__, boardfonts, diagram_ocr, glyph_ocr, hardware, keeplist, lifeline, pairs, paths, reread,
+import pymupdf
+
+from . import (__version__, boardfonts, copies, diagram_ocr, glyph_ocr, hardware, keeplist, lifeline, pairs, paths, reread,
                textocr)
 from .detect import detect_language
 from .engine import LANGUAGES, language_name
@@ -201,10 +203,12 @@ def _read_book(a, pdf: Path):
         text_pdf = pdf
     else:
         again = a.reread is True and _read_again(a, pdf)
-        if a.reread is False:
-            reread.choose(pdf, False)
-            read_anew(pdf, out, a.to)
         used = "" if again else copy_used(pdf, out, a.to)
+        if a.reread is False and (reread.chosen(pdf) == copies.REREAD or copies.is_reread(used)):
+            reread.choose(pdf, False)
+            if copies.is_reread(used):
+                read_anew(pdf, out, a.to)
+                used = ""
         if pending := textocr.pending(pdf, used):
             _err(f"Reading {pending} scanned pages with Tesseract (once: the result is kept)…")
         text_pdf = textocr.readable(pdf, a.source, on_progress=lambda d, t: _err(f"\rRead {d}/{t} pages   ", end=""),
@@ -222,19 +226,22 @@ def _read_book(a, pdf: Path):
 
 
 def _read_again(a, pdf: Path) -> bool:
-    """--reread: what is to be read again, the text layer of a scan only when a trial says it is worth it."""
+    """--reread: the pages with no text are to be read again, and those with a text layer when a trial says they are worth
+    it. False: there is nothing to read again."""
     result = reread.trial(pdf, a.source)
+    with pymupdf.open(pdf) as doc:
+        unread = bool(textocr.unread_pages(doc))
     if result.missing:
         what = {reread.TESSERACT: "Tesseract", reread.GLYPHS: "the glyph model (see `ratica fonts`)",
                 reread.LANGUAGE: f"Tesseract's data for {language_name(result.lang)}"}[result.missing]
         _err(f"warning: the text layer is kept: to read the pages again {what} is missing")
-        return False
+        return unread and result.missing != reread.TESSERACT
     if result.pages:
         _err(f"On {reread.TRIAL_PAGES} pages tried, the text layer has {result.before} whole moves and a new reading "
              f"{result.after}: " + ("the book is read again" if result.better else "the text layer is kept"))
-        reread.choose(pdf, result.better, result)
-        return result.better
-    return True
+        if result.family:  # too few moves on the pages tried say nothing for good
+            reread.choose(pdf, result.better, result)
+    return result.better or unread
 
 
 def _source(a, book) -> str:

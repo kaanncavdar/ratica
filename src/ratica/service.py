@@ -305,6 +305,7 @@ def translate_pdf(pdf, lang: str, settings: Settings | None = None, out_dir=None
         _learn(settings, sum(count_words(src) for src in to_ask), result["seconds"])
         _write_outputs(book, store, result, out_dir / f"{name}.{lang}", source, lang, notation_style,
                        reflow_pdf or book.scanned, board, on_stage)
+    store.close()  # the folder can be moved with the book while Ratica is open
     return result
 
 
@@ -356,6 +357,8 @@ def copy_used(pdf: Path, out_dir: Path, lang: str) -> str:
         key = store.copy_used()
     finally:
         store.close()
+    if key:  # the job may have been moved since: the copy knows where it is from now on
+        copies.use(key, Path(pdf), db.parent)
     if key is None:  # a job of before this was recorded: it used the copy of the version it was made with
         old = textocr.older_copy(pdf)
         key = copies.key_of(old) if old else ""

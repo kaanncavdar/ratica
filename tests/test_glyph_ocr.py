@@ -587,3 +587,11 @@ def test_the_two_dots_of_a_capture_are_not_an_equals_sign():
     tall = np.full((20, 6), 255, np.uint8)
     assert glyph_ocr._glyph_read(tall, "", "=", 0.95, 0.0)[0] == ":"
     assert glyph_ocr._glyph_read(tall.T, "", "=", 0.95, 0.0)[0] == "="
+
+
+@pytest.mark.parametrize("text, read", [("cxd4+", "cxd4+"), ("cxd4†", "cxd4†"), ("cxd4#", "cxd4#"),
+                                        ("cxd4+F", "cxd4+∞"), ("cxd4#F", "cxd4#∞"), ("cxd4+=", "cxd4∞")])
+def test_a_check_is_never_taken_for_a_sign(text, read):
+    gray, hocr, layer = _page([(text, ["c", "x", "d", "4", "∞"])])
+    fixed, _ = glyph_ocr.fix_figurines(layer, hocr, gray, Doubting(less={"∞": 0.85}))
+    assert _words_in(fixed) == [read]

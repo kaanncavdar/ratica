@@ -434,7 +434,7 @@ def test_a_scan_is_read_in_the_background_then_opened(qtbot, ready, book_pdf, tm
     calls = []
     let_go = threading.Event()
 
-    def readable(pdf, on_progress=None, should_stop=None, **k):
+    def readable(pdf, source=None, on_progress=None, should_stop=None, **k):
         if on_progress:  # the reading itself, in the worker thread
             let_go.wait(5)
             calls.append(pdf)
@@ -508,7 +508,7 @@ def test_a_scan_opened_after_a_pause_is_still_read_to_its_end(qtbot, ready, book
     scan.write_bytes(book_pdf.read_bytes())
     stopped = []
 
-    def readable(pdf, on_progress=None, should_stop=None, **k):
+    def readable(pdf, source=None, on_progress=None, should_stop=None, **k):
         if on_progress:
             stopped.append(should_stop())
         return book_pdf
@@ -614,7 +614,7 @@ def test_another_book_does_not_keep_the_last_one_s_result(qtbot, ready, book_pdf
 
 
 def test_a_scan_that_cannot_be_read_is_no_longer_being_read(qtbot, ready, book_pdf, monkeypatch, tmp_path):
-    def readable(pdf, on_progress=None, should_stop=None, **k):
+    def readable(pdf, source=None, on_progress=None, should_stop=None, **k):
         raise RuntimeError("Tesseract stopped")
 
     monkeypatch.setenv("RATICA_HOME", str(tmp_path / "home"))
@@ -683,7 +683,7 @@ def _reading_stands_in(monkeypatch, scan, copy):
     """A scan whose reading stops half way when asked to, and is whole the next time."""
     state = {"read": False, "asked": []}
 
-    def readable(pdf, on_progress=None, should_stop=None, used="", again=False, **k):
+    def readable(pdf, source=None, on_progress=None, should_stop=None, used="", again=False, **k):
         if on_progress:
             state["asked"].append(again)
             for n in range(1, 200):
@@ -698,7 +698,7 @@ def _reading_stands_in(monkeypatch, scan, copy):
 
     import time
     monkeypatch.setattr(gui.textocr, "pending", lambda pdf, used="": 0 if state["read"] else 200)
-    monkeypatch.setattr(gui.textocr, "incomplete", lambda pdf: not state["read"])
+    monkeypatch.setattr(gui.textocr, "incomplete", lambda pdf, source=None: not state["read"])
     monkeypatch.setattr(gui.textocr, "readable", readable)
     return state
 
@@ -765,3 +765,43 @@ def test_the_copies_no_translation_uses_are_shown_and_deleted(qtbot, ready, monk
     assert "Copies of scanned books no translation uses: 3.2 GB" in w.storage.text()
     w.storage.linkActivated.emit("copies")
     assert "3.2 GB" in asked[0] and "Copies" not in w.storage.text()
+
+
+def test_a_reading_again_that_fails_leaves_the_book_as_it_was_shown(qtbot, ready, book_pdf, monkeypatch, tmp_path):
+    monkeypatch.setenv("RATICA_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(gui.QMessageBox, "warning", lambda *a: None)
+    w = gui.MainWindow()
+    qtbot.addWidget(w)
+    _open(qtbot, w, book_pdf)
+    shown, left = w.book_info.text(), []
+
+    def readable(pdf, *a, **k):
+        raise RuntimeError("Tesseract stopped")
+
+    monkeypatch.setattr(gui, "read_anew", lambda *a: left.append(a))
+    monkeypatch.setattr(gui.textocr, "readable", readable)
+    with qtbot.waitSignal(w.job_done, timeout=5000):
+        w.read_again()
+    assert w.book_info.text() == shown and w.start_button.isEnabled() and left == []
+    monkeypatch.setattr(gui.textocr, "readable", lambda *a, **k: book_pdf)
+    with qtbot.waitSignal(w.book_opened, timeout=20000):
+        w.read_again()
+    assert left == [(book_pdf, book_pdf.parent, w.target())]  # its translation goes on from the new copy
+
+
+def test_a_language_translated_from_another_copy_opens_that_copy(qtbot, ready, book_pdf, tmp_path, monkeypatch):
+    w = gui.MainWindow()
+    qtbot.addWidget(w)
+    _open(qtbot, w, book_pdf)
+    w.set_target("tr")
+    other = tmp_path / "other.pdf"
+    other.write_bytes(book_pdf.read_bytes())
+    w.book.scanned_pages = {1}
+    monkeypatch.setattr(w, "_done_ids", lambda: {"b0"})
+    monkeypatch.setattr(gui, "copy_used", lambda pdf, out, lang: "other" if lang == "de" else gui.copies.THE_PDF)
+    ready_ = lambda pdf, used="": other if used == "other" else book_pdf  # noqa: E731
+    monkeypatch.setattr(gui.textocr, "ready", ready_)
+    monkeypatch.setattr(gui.textocr, "readable", lambda pdf, used="", **k: ready_(pdf, used))
+    with qtbot.waitSignal(w.book_opened, timeout=20000):
+        w.set_target("de")
+    assert w.book.source == str(other) and not w.busy
