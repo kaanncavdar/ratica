@@ -35,6 +35,7 @@ All modules live in `src/ratica/`.
 | `contents.py` | Tables of contents and indexes: one entry a line, the title translated, the page number kept. | PyMuPDF |
 | `hardware.py`, `install.py`, `tune.py` | Probe the GPU, download the matching llama.cpp build and the model (pinned by SHA-256, resumable), and measure how many paragraphs to run at once. | requests, psutil |
 | `layout.py` | Write the translation into the original pages (see below). | PyMuPDF |
+| `frames.py` | The boxes, coloured bands and circles drawn around a text (not tables, boards or charts), and which texts are centred in them. | PyMuPDF, numpy |
 | `around.py` | Flow a translation around the photo set into its paragraph, or through its own lines. | PyMuPDF |
 | `render.py` | Reflowed EPUB (and an optional reflowed PDF with `--reflow`). | PyMuPDF, ebooklib |
 | `service.py` | The operations shared by the window and the command line: setup, translate, time estimate, freeing disk space. | – |
@@ -50,7 +51,8 @@ All modules live in `src/ratica/`.
 
 **Keeping the layout (`layout.py`).** Each page is planned before it changes: every translated block gets the room
 it may use (its own box, grown right to its column edge and down into free space, never over other text, images,
-lines or coloured boxes), and the size it needs is measured by writing on a scratch page. Paragraphs of one style
+lines or coloured boxes), and the size it needs is measured by writing on a scratch page. A text centred alone in a
+box or circle keeps its middle, and wraps inside the shape before it gets smaller. Paragraphs of one style
 on a page share one size. A translation that could only fit below a readable size keeps the original. Then the
 original text of the planned blocks is removed (images and drawings stay) and the translations are written on the
 original baseline, in a matching serif or sans-serif font, size, colour, weight and indent.

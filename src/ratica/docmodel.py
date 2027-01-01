@@ -64,6 +64,8 @@ class Part:
     room: tuple | None = None
     leader: Leader | None = None  # the row of dots from the text to its page number (see ``contents``)
     limit: float | None = None  # where the next cell of its row starts: the translation ends before it
+    frame: tuple | None = None  # the box or circle drawn around the text (see ``frames``)
+    frame_round: bool = False  # … a circle or an ellipse
     # (text, bold, italic, colour) of each piece of the text as it was read, until the block's ``runs`` are known.
     pieces: list = field(default_factory=list)
     runs: list = field(default_factory=list)  # the styled phrases of the translation written here (``layout``)
