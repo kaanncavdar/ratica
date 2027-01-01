@@ -137,6 +137,17 @@ Fração dos tokens com casa que não formam lance, na leitura de hoje. Nas pág
 padrão (só relê quando o leitor pede); P1b com as 24 páginas sorteadas em `bench/data/local/ocr/`, à espera da
 transcrição; P6 à espera da decisão sobre os pesos.
 
+Medido pela régua (`bench/ocr.py`, 12 livros de figurina, antes → depois, páginas densas / por sorteio):
+
+| | lances | sinais de avaliação |
+|---|---|---|
+| nítidas | 99,40% → 99,40% / 99,50% → 99,56% | 95,88% → 96,39% / 94,20% → 95,65% |
+| degradadas | 81,13% → 83,33% / 85,94% → 87,05% | 61,34% → 79,90% / 63,77% → 79,71% |
+
+Nenhum livro perdeu lance nem sinal. Nas degradadas os lances a mais caem de 172 para 163. Três contadores sobem ou
+descem um: um sinal a mais nas densas (o `±` novo está certo; deixou de esconder um errado antigo) e um lance numerado
+errado a mais nas do sorteio, com um a menos nas densas. Figurinas em 100 páginas de 10 livros de letras: 0 (antes, 111).
+
 Um PR por linha. "Precisa de" é a dependência real; o que não depende pode andar junto.
 
 | Passo | O que entrega | Precisa de |
