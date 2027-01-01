@@ -40,7 +40,7 @@ TOO_MANY = 0.1
 
 LOOKALIKES = {frozenset(p) for p in ("WQ", "&K", "LK", "8B", "2R", "2B", "ce", "bh", "1l", "1I", "38", "5S", "56",
                                      "68", "gq", "gd", "ad", "ao", "17", "14", "4d", "6b", "6d", "Eh", "tf", "DQ")}
-_NUMBER = re.compile(r"\s*(\d{1,3})(?!\d)([\s.…]*)")
+_NUMBER = re.compile(r"\s*([1-9]\d{0,2})(?!\d)([\s.…]*)")  # not the 0 of "0-0"
 _BARE_NUMBER = re.compile(r"(?<![\w.,/])(\d{1,3})\s+$")
 _CASTLING = re.compile(r"[Oo0QD]\s?[-–—−]\s?[Oo0QD](\s?[-–—−]\s?[Oo0QD])?")
 _WORD = re.compile(r"\s*([^\s()\[\],;]{2,9})")
@@ -328,7 +328,7 @@ class _Follower:
                 continue
             after = self._replayed([self._after(position, legal)], between)
             if after and self._goes_on(after, ahead, enough):
-                best = cost, move, position.board.san(legal).rstrip("+#"), after
+                best = cost, move, _spelled(position.board, legal, move), after
         return best[1:] if best else None
 
     def _mends(self, line: list):
@@ -394,9 +394,24 @@ def _forms(board: chess.Board, legal: chess.Move) -> list[str]:
     piece = board.piece_type_at(legal.from_square)
     if piece == chess.PAWN:
         promo = chess.piece_symbol(legal.promotion).upper() if legal.promotion else ""
-        return [(origin[0] if board.is_capture(legal) else "") + to + promo]
+        return [(origin[0] if board.is_capture(legal) else "") + to + promo, origin + to + promo]
     letter = chess.piece_symbol(piece).upper()
-    return [letter + to, letter + origin[0] + to, letter + origin[1] + to]
+    return [letter + to, letter + origin[0] + to, letter + origin[1] + to, letter + origin + to]
+
+
+def _spelled(board: chess.Board, legal: chess.Move, like: _Move) -> str:
+    """The SAN of ``legal``, with the square it starts from when ``like`` is printed with it ("Ba4-b3")."""
+    san = board.san(legal).rstrip("+#")
+    long = re.search(r"[a-h][1-8](\s?)([-–—x:×])(\s?)[a-h][1-8]", like.read)
+    if not long or board.is_castling(legal):
+        return san
+    captures, sign = board.is_capture(legal), long[2]
+    if captures != (sign in "x:×"):
+        sign = "x" if captures else "-"
+    piece = san[0] if san[0] in "KQRBN" else ""
+    promo = san[san.index("="):] if "=" in san else ""
+    origin, to = chess.square_name(legal.from_square), chess.square_name(legal.to_square)
+    return piece + origin + long[1] + sign + long[3] + to + promo
 
 
 def _unlike(read: str, form: str) -> float:

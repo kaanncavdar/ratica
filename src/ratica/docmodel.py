@@ -66,6 +66,7 @@ class Part:
     limit: float | None = None  # where the next cell of its row starts: the translation ends before it
     frame: tuple | None = None  # the box or circle drawn around the text (see ``frames``)
     frame_round: bool = False  # … a circle or an ellipse
+    score: bool = False  # a game printed in columns (see ``scores``), which is no part of the prose around it
     # (text, bold, italic, colour) of each piece of the text as it was read, until the block's ``runs`` are known.
     pieces: list = field(default_factory=list)
     runs: list = field(default_factory=list)  # the styled phrases of the translation written here (``layout``)
