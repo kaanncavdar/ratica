@@ -86,10 +86,15 @@ def installed_languages(exe) -> set[str]:
     return {line.strip() for line in out.splitlines()[1:] if line.strip() and " " not in line.strip()}
 
 
+def textless_scans(doc) -> list[int]:
+    """The scanned pages (0-based) that have no text at all, be they many or few."""
+    return [i for i, page in enumerate(doc) if not scanned.has_text(page) and scanned.is_scanned(page)]
+
+
 def unread_pages(doc) -> list[int]:
     """The scanned pages (0-based) that have no text at all, when they make the book a scan: none for a book
     with a scanned cover or a photograph over a page or two."""
-    pages = [i for i, page in enumerate(doc) if not scanned.has_text(page) and scanned.is_scanned(page)]
+    pages = textless_scans(doc)
     enough = len(pages) >= MIN_PAGES or len(pages) == doc.page_count
     return pages if enough and len(pages) >= MIN_SHARE * doc.page_count else []
 
@@ -369,11 +374,16 @@ def _read_of(path: Path) -> dict:
         return {}
 
 
-def searchable(pdf, source: str | None = None, on_progress=None, should_stop=None, exe=None) -> Path | None:
+def searchable(pdf, source: str | None = None, on_progress=None, should_stop=None, exe=None,
+               only: list[int] | None = None, out: Path | None = None) -> Path | None:
     """Read the scanned pages of ``pdf`` that have no text with Tesseract, and write the copy with their text
     layer (see ``cache_path``). Returns its path; None when there is nothing to read, Tesseract is missing or
     ``should_stop`` said so: the pages read until then are kept beside the copy's place, and the next call goes on
-    from them. A page that cannot be read is left without text, and named in the copy (``unread``)."""
+    from them. A page that cannot be read is left without text, and named in the copy (``failed_pages``).
+    ``only`` (0-based pages) makes a copy of those pages alone, written to ``out`` in a folder of its own: it is not
+    the book's, and is not kept for its translation; a text layer the pages have stays."""
+    if (only is None) != (out is None):
+        raise ValueError("a copy of some pages needs a place of its own")
     pdf = Path(pdf)
     exe = exe or find_tesseract()
     if exe is None:
@@ -382,13 +392,16 @@ def searchable(pdf, source: str | None = None, on_progress=None, should_stop=Non
     if not installed:
         return None
     with pymupdf.open(pdf) as doc:
-        layered = layers.layered_pages(doc) if _reread(pdf) else []
-        typed = retyped.pages(doc) if _reread(pdf) else []
-        pages = sorted({*unread_pages(doc), *layered, *typed})
+        if only is not None:
+            doc.select(only)
+        again = only is None and _reread(pdf)
+        layered = layers.layered_pages(doc) if again else []
+        typed = retyped.pages(doc) if again else []
+        pages = sorted({*(unread_pages(doc) if only is None else textless_scans(doc)), *layered, *typed})
         if not pages:
             return None
         glyphs = glyph_ocr.load()
-        out = current_path(pdf, source)
+        out = out or current_path(pdf, source)
         kept = _Kept(pdf, out.parent, source)
         book = kept.book() or survey(exe, doc, pages, installed, source, glyphs)
         failed = _read_pages(exe, doc, pages, book, glyphs, kept, on_progress, should_stop, frozenset(typed))
@@ -551,9 +564,14 @@ def _save_copy(doc, out: Path, info: dict):
     part.replace(out)
 
 
+def failed_pages(copy: Path) -> list[int]:
+    """The pages (0-based) of the ``copy`` that could not be read when it was made."""
+    return _read_of(copy).get("falharam", [])
+
+
 def unread(copy: Path) -> list[int]:
     """The pages (0-based) of the book that could not be read when its ``copy`` was made."""
-    return _read_of(copy).get("falharam", []) if copies.key_of(copy) != copies.THE_PDF else []
+    return failed_pages(copy) if copies.key_of(copy) != copies.THE_PDF else []
 
 
 def _asked(source: str | None) -> str | None:

@@ -73,10 +73,22 @@ There is also a command line:
 ```
 ratica translate book.pdf --to de        # translate (sets itself up on first use)
 ratica translate book.pdf --to ja --keep "Kubernetes,Linus Torvalds"
-ratica setup                             # download and measure speed now
-ratica info                              # hardware and settings, for bug reports
 ratica translate book.pdf --to fr --reflow   # typeset a new PDF instead of keeping the layout
+ratica translate *.pdf --to pt           # several books, one after another; one that fails does not stop the rest
+ratica check book.pdf                    # pages, language, scanned pages and estimated time, without translating
+ratica ocr scan.pdf                      # read a scanned book: writes scan.ocr.pdf, with its text
+ratica ocr scan.pdf --pages 10-20 --text # only the text of some pages: scan.p10-20.ocr.txt
+ratica languages                         # the languages and their codes
+ratica setup                             # download and measure speed now
+ratica doctor                            # what is installed and what is missing
+ratica info                              # hardware and settings, for bug reports
+ratica clean                             # delete the downloaded engine and model
 ```
+
+Ctrl+C pauses a translation: the paragraphs under way are saved, and the same command goes on from there. In scripts,
+the files written are printed on stdout and everything else goes to stderr; `--json` (for `translate`, `check` and
+`ocr`) prints what came of each book instead, `--quiet` leaves only warnings and errors, and `--verbose` adds details.
+The exit code is 0 when all is done, 1 when something failed, 2 when what was asked cannot be done and 130 when stopped.
 
 ![How Ratica translates a book](docs/images/pipeline.svg)
 
@@ -135,14 +147,14 @@ This fork translates chess books without touching a single move.
   each board twice at two scales, and keeps a position only when both readings agree, every square is read with at
   least 99% certainty and the position is possible; any other board stays a picture. So does a board seen from
   black's side and, in a book that prints some so, one without pawns of both colours: nothing tells which way
-  round it is. `ratica fonts` says whether the model is installed. In the app, these are the *Diagrams* and *PDF* rows.
+  round it is. `ratica doctor` says whether the model is installed. In the app, these are the *Diagrams* and *PDF* rows.
 - **Scanned books**: a scan with no text layer is read by Ratica itself with
   [Tesseract](https://github.com/tesseract-ocr/tesseract), the free OCR program, when it is installed (on Windows,
   the UB Mannheim installer, with the data of the book's language; elsewhere the `tesseract-ocr` package, or name
   the program in `RATICA_TESSERACT`). The pages are read once, in the book's language (told from a few pages read
   first, or `--source`), with the diagrams hidden from the OCR; the copy with the text layer is kept in Ratica's data
   folder, under `ocr/`, and used again. The reading can be paused, and goes on from the page it stopped at; a page that
-  cannot be read is left out and can be tried again. `--no-ocr` leaves the scan as it is; `ratica fonts` says whether
+  cannot be read is left out and can be tried again. `--no-ocr` leaves the scan as it is; `ratica doctor` says whether
   Tesseract was found. A translation stays with the copy it was made from: when a later version of Ratica reads scans
   better, the window offers to read the pages again (`--reread`), and the corrections of texts that then read otherwise
   are offered in *Correct text…*. The window also shows how much room the copies no translation uses take, and deletes
@@ -162,7 +174,7 @@ This fork translates chess books without touching a single move.
   puts back the "!?" that Tesseract misreads: in 12 measured books, 186 of 194 evaluation signs come out right, and
   none is added where the book has none. Figurines are only written in books printed with them: in a book printed with
   letters, or in Cyrillic, the piece stays a letter.
-  `ratica fonts` says whether the model is there.
+  `ratica doctor` says whether the model is there.
 - **Scans with garbled moves**: most OCR programs know no figurines, and leave scans whose text has hardly a whole move.
   The window points such a book out and, if you ask, reads three pages again to compare; only when that reads many more
   moves does it offer to read the book again (`--reread` does the same; `--no-reread` goes back to the scan's own text).
@@ -217,7 +229,7 @@ Ratica uses **[Gemma-4-E4B-it](https://huggingface.co/google/gemma-4-E4B-it)** (
 ## Uninstall
 
 The engine and the AI model (5–6 GB) are kept outside the app, in Ratica's data folder. To free that space
-while keeping the app, click **delete** next to *Downloaded engine and model* at the bottom of the window.
+while keeping the app, click **delete** next to *Downloaded engine and model* at the bottom of the window, or run `ratica clean`.
 
 - **Windows:** uninstall Ratica from *Settings → Apps*. The uninstaller asks whether to delete the downloaded
   engine and model too.
