@@ -605,3 +605,32 @@ def test_a_plus_alone_is_a_sign_only_where_one_with_a_plus_is_seen(text, seen, r
     gray, hocr, layer = _page([(text, ["c", "x", "d", "4", seen])])
     fixed, _ = glyph_ocr.fix_figurines(layer, hocr, gray, Doubting(less={seen: 0.85}))
     assert _words_in(fixed) == [read]
+
+
+@pytest.mark.parametrize("words, read", [
+    ([("YH", ["♗"]), ("d4", ["d", "4"])], ["♗d4", ""]),  # one figurine taken for two letters, apart from its square
+    ([("YH", ["♗"]), (":d4+", ["x", "d", "4", "c"])], ["♗:d4+", ""]),
+    ([("17.4%", ["1", "7", ".", "♗"]), ("d4", ["d", "4"])], ["17.♗d4", ""]),
+    ([("YHd4", ["♗", "d", "4"])], ["♗d4"]),
+    ([("Hd4", ["♗", "d", "4"])], ["♗d4"]),
+    ([("YH", ["♗"]), ("the", ["d", "c", "x"])], ["♗", "the"]),  # no move: two words still
+])
+def test_a_figurine_taken_for_two_letters_is_one_piece_of_its_move(words, read):
+    gray, hocr, layer = _page(words)
+    fixed, _ = glyph_ocr.fix_figurines(layer, hocr, gray, FakeGlyphs(), glyph_ocr.Print("figurine", "eng"))
+    assert _words_in(fixed) == read
+
+
+@pytest.mark.parametrize("text, left, top, twice", [
+    ("d8", 130, 0, True), ("d8", 195, 0, False), ("d8", 130, 60, False),  # beside it, on the line below
+    ("e8", 130, 0, False),  # not what the first one ends with
+])
+def test_a_word_inside_the_one_before_it_is_not_read_twice(text, left, top, twice):
+    words = [glyph_ocr.Word((0, 0, 170, 36), "21..."), glyph_ocr.Word((left, top, left + 38, top + 40), text)]
+    assert glyph_ocr._read_twice(words, {0: "21...♕d8"}) == ([1] if twice else [])
+    assert glyph_ocr._read_twice(words, {}) == []
+
+
+def test_the_capture_after_a_figurine_taken_for_two_letters_stays():
+    gray, hocr, _ = _page([("YW:d4", ["♗", "x", "d", "4"])])
+    assert glyph_ocr._figurines_seen(glyph_ocr._hocr_words(hocr), gray, FakeGlyphs())[0] == {0: "♗:d4"}
