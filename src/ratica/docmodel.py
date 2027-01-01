@@ -71,6 +71,16 @@ class Part:
     runs: list = field(default_factory=list)  # the styled phrases of the translation written here (``layout``)
 
 
+@dataclass(frozen=True)
+class Box:
+    """A box or band of the page whose texts are read together (see ``frames``). Colours are 0xRRGGBB."""
+    page: int
+    rect: tuple[float, float, float, float]
+    fill: int | None = None
+    stroke: int | None = None
+    color: int = 0  # of its text
+
+
 @dataclass
 class Block:
     id: str
@@ -88,6 +98,8 @@ class Block:
     board_label: str = ""  # kind == "diagram": text printed above its squares, part of the diagram ("1327")
     marker: str = ""  # list marker for kind == "item": "•", "a.", "3." …
     parts: list[Part] = field(default_factory=list)  # one per source box; several if merged across pages
+    box: Box | None = None  # the box it is set in, with what else is in it
+    band: tuple[int, int] | None = None  # (fill, text colour) of its own strip of that box, a title's
     runs: list = field(default_factory=list)  # the pieces of the text set in another style than the rest (``styles``)
 
     @property

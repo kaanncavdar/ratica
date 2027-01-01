@@ -19,7 +19,7 @@ from statistics import median
 import pymupdf
 
 from . import chessfonts, contents, frames, glyph_images, notation, pictures, picturetext, positions, scanned, sideways, styles
-from . import textocr
+from . import textocr, titles
 from .docmodel import LABEL, Block, Book, Part
 
 MARGIN = 0.08  # top/bottom share of the page where running headers and footers live
@@ -1704,6 +1704,8 @@ def _continues(prev: Block, cur: Block, scans=frozenset()) -> bool:
     if not (prev.kind in ("paragraph", "item") and cur.kind == "paragraph" and prev.parts and cur.parts):
         return False
     a, b = prev.parts[-1], cur.parts[0]
+    if (prev.box is None) != (cur.box is None) or (a.page == b.page and prev.box != cur.box):
+        return False
     return bool(not re.search(r"[.!?:;\"”')\]]$", prev.text) and cur.text[:1].islower() and _same_size(a, b, scans)
                 and (a.serif, a.bold, a.italic) == (b.serif, b.bold, b.italic))
 
@@ -1832,9 +1834,9 @@ def _merge(blocks: list[Block], words: Counter | None = None, scans=frozenset())
     out = []
     for b in blocks:
         # The running head of the next page sits between the halves of a paragraph the page cut, but only in the
-        # page's layout: it does not end the paragraph.
+        # page's layout: it does not end the paragraph. Nor does a box set between them.
         last = len(out)
-        while last and out[last - 1].kind == "header":
+        while last and (out[last - 1].kind == "header" or (b.box is None and out[last - 1].box is not None)):
             last -= 1
         if last and _continues(out[last - 1], b, scans) and not _next_cell(out[max(last - 2, 0):last], b):
             _join_to(out[last - 1], b, words)
@@ -1879,15 +1881,50 @@ def _column_order(blocks: list[Block], widths: dict[int, float]) -> list[Block]:
     return out
 
 
+def _boxes_whole(blocks: list[Block]) -> tuple[list[Block], dict[int, list[Block]]]:
+    """The page's blocks with one in the place of all those of a box, and what each of those stands for (by its id()):
+    a remark beside a column is read whole, not line by line with the column. It is as large as what the box holds:
+    the box's outline and shadow may reach into the gutter."""
+    held: dict = {}
+    for b in blocks:
+        if b.box is not None:
+            held.setdefault(b.box, []).append(b)
+    stands = {box: Block(id=inside[0].id, kind="box", text="", page=box.page, parts=[Part(box.page, _around(inside))])
+              for box, inside in held.items()}
+    units = [stands[box] if box is not None else b for b, box in ((b, b.box) for b in blocks)]
+    units = list({id(u): u for u in units}.values())  # each box once, where its first text is
+    return units, {id(stands[box]): _top_down(inside) for box, inside in held.items()}
+
+
+def _place_on_page(b: Block) -> tuple:
+    return b.parts[0].rect if b.parts else b.place
+
+
+def _around(blocks: list[Block]) -> tuple:
+    rects = [_place_on_page(b) for b in blocks]
+    return (*(min(r[k] for r in rects) for k in (0, 1)), *(max(r[k] for r in rects) for k in (2, 3)))
+
+
+def _top_down(blocks: list[Block]) -> list[Block]:
+    """The blocks of a box from top to bottom (a title's strip may be written after the text under it), unless some
+    stand side by side."""
+    placed = sorted(blocks, key=lambda b: _place_on_page(b)[1])
+    rects = [_place_on_page(b) for b in placed]
+    # Boxes of lines set tight reach a little into each other.
+    beside = any(b[1] < a[3] - 0.5 * min(a[3] - a[1], b[3] - b[1]) for a, b in pairwise(rects))
+    return blocks if beside else placed
+
+
 def _read_columns(blocks: list[Block], width: float) -> list[Block]:
-    rect = {id(b): pymupdf.Rect(b.parts[0].rect) for b in blocks if b.parts}
-    if not width or len(rect) < 2:
-        return blocks
-    gutter = _gutter(list(rect.values()), width)
-    if gutter is None:
-        return blocks
-    rect |= {id(b): pymupdf.Rect(b.place) for b in blocks if b.place}  # pictures: they do not tell the columns
-    return _in_bands(blocks, rect, gutter)
+    """The page's blocks in reading order, each box whole."""
+    rects = [pymupdf.Rect(b.parts[0].rect) for b in blocks if b.parts]
+    gutter = _gutter(rects, width) if width and len(rects) >= 2 else None
+    units, held = _boxes_whole(blocks)
+    if gutter is not None:
+        rect = {id(b): pymupdf.Rect(b.parts[0].rect) for b in units if b.parts}
+        rect |= {id(b): pymupdf.Rect(b.place) for b in units if b.place}  # pictures: they do not tell the columns
+        units = _in_bands(units, rect, gutter)
+    return [b for u in units for b in held.get(id(u), [u])]
 
 
 def _gutter(rects: list[pymupdf.Rect], width: float) -> float | None:
@@ -2180,10 +2217,18 @@ def extract(path, picture_text: bool = True) -> Book:
     _find_runs(blocks)
     book = Book(source=str(path), title=_title(doc, blocks, path), author=_author(doc), blocks=blocks, scanned_pages=scans,
                 contents_pages=listed, sideways=turned)
+    titles.mark(book, _bookmarks(path))
     meta = doc.metadata or {}
     book.warnings += [*_scan_warnings(blocks, scans), *_source_warnings(doc, blocks, meta),
                       *_ocr_warnings(doc, all_spans, meta)]
     return book
+
+
+def _bookmarks(path: Path) -> list:
+    """The PDF's bookmarks, read from a document of their own: reading them keeps the file open, and locked on
+    Windows, until the document is closed."""
+    with pymupdf.open(path) as doc:
+        return doc.get_toc()
 
 
 SOFT_HYPHEN = re.compile(r"(?<=[^\W\d_])\u00ad(?=[^\W\d_])")  # after a letter: chess fonts have a piece for its code
@@ -2355,12 +2400,13 @@ def _arranged(doc, blocks, page_dicts, scans, listed, words, picture_text: bool)
     """The blocks in reading order, the halves of a paragraph joined, and the diagrams and titles drawn as
     pictures found."""
     _absorb_fragments(blocks, listed)
+    frames.place(doc, blocks, listed | scans)
     blocks = _column_order(blocks, {pno: page.rect.width for pno, page in enumerate(doc, start=1)})
     blocks = _ocr_paragraphs(blocks, scans, words)
     blocks = _merge(blocks, words, scans)
     _join_drop_caps(blocks, words)
     _mark_centred(blocks, page_dicts, listed)
-    frames.mark(doc, blocks, listed | scans)
+    frames.centre(blocks)
     blocks = _picture_diagrams(doc, blocks)
     # Only the pages that got a text layer are translated: a page without one stays out, diagrams and all.
     blocks = _scan_diagrams(doc, blocks, _layered(blocks, scans))

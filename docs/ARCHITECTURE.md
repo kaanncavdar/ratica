@@ -35,7 +35,8 @@ All modules live in `src/ratica/`.
 | `contents.py` | Tables of contents and indexes: one entry a line, the title translated, the page number kept. | PyMuPDF |
 | `hardware.py`, `install.py`, `tune.py` | Probe the GPU, download the matching llama.cpp build and the model (pinned by SHA-256, resumable), and measure how many paragraphs to run at once. | requests, psutil |
 | `layout.py` | Write the translation into the original pages (see below). | PyMuPDF |
-| `frames.py` | The boxes, coloured bands and circles drawn around a text (not tables, boards or charts), and which texts are centred in them. | PyMuPDF, numpy |
+| `frames.py` | The boxes, coloured bands and circles drawn around a text (not tables, boards or charts), and which texts are centred in them. What stands in one box is read together, and the EPUB and the reflowed PDF set it in a box of the same colours. | PyMuPDF, numpy |
+| `titles.py` | Titles the size of their letters alone does not tell: in bold at the size of the text, on a coloured band, or named by the PDF's bookmarks. | PyMuPDF |
 | `around.py` | Flow a translation around the photo set into its paragraph, or through its own lines. | PyMuPDF |
 | `render.py` | Reflowed EPUB (and an optional reflowed PDF with `--reflow`). | PyMuPDF, ebooklib |
 | `service.py` | The operations shared by the window and the command line: setup, translate, time estimate, freeing disk space. | – |
