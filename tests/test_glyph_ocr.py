@@ -595,3 +595,12 @@ def test_a_check_is_never_taken_for_a_sign(text, read):
     gray, hocr, layer = _page([(text, ["c", "x", "d", "4", "∞"])])
     fixed, _ = glyph_ocr.fix_figurines(layer, hocr, gray, Doubting(less={"∞": 0.85}))
     assert _words_in(fixed) == [read]
+
+
+@pytest.mark.parametrize("text, seen, read", [("cxd4+", "⩲", "cxd4⩲"), ("cxd4+)", "⩲", "cxd4⩲)"), ("cxd4!+", "⩲", "cxd4!⩲"),
+                                              ("cxd4+", "∞", "cxd4+"), ("cxd4#", "⩲", "cxd4#"), ("cxd4†", "⩲", "cxd4†")])
+def test_a_plus_alone_is_a_sign_only_where_one_with_a_plus_is_seen(text, seen, read):
+    """Tesseract reads "⩲" as "+" in poor scans; a mate, or another sign than one with a plus in it, changes nothing."""
+    gray, hocr, layer = _page([(text, ["c", "x", "d", "4", seen])])
+    fixed, _ = glyph_ocr.fix_figurines(layer, hocr, gray, Doubting(less={seen: 0.85}))
+    assert _words_in(fixed) == [read]

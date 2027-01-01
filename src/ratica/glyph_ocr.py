@@ -131,6 +131,8 @@ WHOLE_MOVE = re.compile(r"[(\[]*(?:\d+[.…]*)?(?:[KQRBN" + FIGURINES + r"](?:[a
 SIGN_TAIL = re.compile(r"([!?]*)([^!?" + re.escape(CLOSING) + r"]{1,3})([" + re.escape(CLOSING) + r"]*)$")
 TAIL_SIGNS = "±∓⩲⩱∞□△→↑⇄⯹"  # … the signs looked for there: not a ring, which a letter may look like
 A_CHECK = re.compile(r"[+†‡#](?![=\-–—_/])")  # a check or a mate, which stays; "+=" is a sign misread whole
+LONE_PLUS = re.compile(r"([!?]*)\+([" + re.escape(CLOSING) + r"]*)$")  # a check, or what Tesseract makes of a sign…
+PLUS_SIGNS = "±∓⩲⩱"  # … with a plus in it: in 12 books each one seen was printed, and none of their 207 checks was lost
 NO_SIGN = ("#", "+-", "-+", "—+", "+—", "–+", "+–")  # … unless it is a sign Tesseract does read
 PIECE_PLACE = re.compile(r"[(\[]*(?:\d+[.…]+)?")  # what comes before the piece of a move
 LATIN_PIECE = re.compile(r"[A-Z](?=\S)")
@@ -963,23 +965,28 @@ def _signs_after(words: list[Word], new_text: dict[int, str], gray: np.ndarray, 
                  ) -> dict[int, str]:
     """The words whose move is followed by something that is neither a mark, a check nor a sign, where the network sees
     an evaluation sign (``SIGN_SURE``): index of the word -> its text with the sign ("♗e6F" -> "♗e6∓"). The move and
-    its check are not touched, and the word's glyphs are cut in each way (``CUTS``) until one shows the sign."""
+    its check are not touched, but for a "+" alone that the network sees as a sign with a plus in it (``PLUS_SIGNS``).
+    The word's glyphs are cut in each way (``CUTS``) until one shows the sign."""
     tails = {}
     for i, word in enumerate(words):
         text = new_text.get(i, word.text)
         ends = list(MOVE_END.finditer(text))
+        plus = ends and LONE_PLUS.match(text[ends[-1].end():])
+        if plus:
+            tails[i] = text[:ends[-1].end()] + plus[1], plus[2], PLUS_SIGNS
+            continue
         end = ends[-1].end() if ends else 0
         check = A_CHECK.match(text, end)
         end = check.end() if check else end
         tail = ends and SIGN_TAIL.match(text[end:])
         if tail and tail[2] not in NO_SIGN and not any(c in RARE_SIGNS for c in tail[2]):
-            tails[i] = text[:end] + tail[1], tail[3]
+            tails[i] = text[:end] + tail[1], tail[3], TAIL_SIGNS
     out, count = {}, {}
     for depth in CUTS:
         todo = _cut_anew(gray, {i: words[i].box for i in tails if i not in out}, depth, count)
         for (i, _), read in zip(todo, _read_words(model, [glyphs for _, glyphs in todo])):
             sign = _last_sign(read)
-            if sign:
+            if sign and sign in tails[i][2]:
                 out[i] = tails[i][0] + sign + tails[i][1]
     return out
 
