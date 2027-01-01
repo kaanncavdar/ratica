@@ -634,3 +634,54 @@ def test_a_word_inside_the_one_before_it_is_not_read_twice(text, left, top, twic
 def test_the_capture_after_a_figurine_taken_for_two_letters_stays():
     gray, hocr, _ = _page([("YW:d4", ["♗", "x", "d", "4"])])
     assert glyph_ocr._figurines_seen(glyph_ocr._hocr_words(hocr), gray, FakeGlyphs())[0] == {0: "♗:d4"}
+
+
+@pytest.mark.parametrize("text, less, read", [
+    ("Ba2:", {":": 0.51}, "B♔a2:"),  # the colon is doubted, but Tesseract read one too
+    ("Ba2", {":": 0.51}, "Ba2"),  # … and here it did not
+    ("Ba2:", {":": 0.51, "a": 0.7}, "Ba2:"),  # another glyph is doubted
+])
+def test_a_doubted_mark_that_closes_a_word_does_not_cost_its_figurine(monkeypatch, text, less, read):
+    """"B♔a2:", where the black king stands, in a line of bold: the network was unsure of the colon alone, and the word
+    stayed as Tesseract read it, a move of the bishop."""
+    gray, hocr, layer = _page([(text, ["d", "♗", "c", "4", "7"], 1)])
+    seen = [(char, less.get(char, 1.0)) for char in "B♔a2:"]
+    monkeypatch.setattr(glyph_ocr, "_read_words", lambda model, words: [seen for _ in words])
+    fixed, _ = glyph_ocr.fix_figurines(layer, hocr, gray, FakeGlyphs(), glyph_ocr.Print("figurine", "eng"))
+    assert _words_in(fixed) == [read]
+
+
+@pytest.mark.parametrize("glyphs, text, read", [
+    ("♖xcl#", "Bxcl#", "♖xc1#"), ("(♔hl", "(Gh]", "(♔h1"), ("12.♗bS+", "12.QbS+", "12.♗b5+"), ("bxcl", "bxcl", "bxc1"),
+    ("fS", "fS", "f5"), ("7.fs", "7.fS", "7.f5"),  # the network does not tell the case, Tesseract does
+    ("as", "as", "as"), ("el", "el", "el"), ("♖cla", "Hcla", "♖cla"),
+])
+def test_a_glyph_after_the_file_of_a_square_is_its_rank(glyphs, text, read):
+    """A "1" is drawn like an "l", and a "5" like an "S", in many books: the network is unsure of them."""
+    got = glyph_ocr._with_rank([(c, 0.6 if c in "lSs" else 1.0) for c in glyphs], text)
+    assert "".join(c for c, _ in got) == read
+    assert all(p == 1.0 for _, p in got) is (read != glyphs)
+
+
+def test_a_figurine_already_seen_may_be_read_less_surely():
+    read = [("♕", 0.6), ("a", 1.0), ("4", 1.0)]
+    assert glyph_ocr._all_sure(read, "♕ad")
+    assert not glyph_ocr._all_sure(read, "Wad")
+    assert not glyph_ocr._all_sure([("♕", 0.6), ("a", 0.8), ("4", 1.0)], "♕ad")
+
+
+@pytest.mark.parametrize("first, second, apart, seen, sure, read", [
+    ("4", ":b6", 3, "♘", 1.0, "♘:b6"),
+    ("36...A)", ":c3+", 3, "36...♘", 1.0, "36...♘:c3+"),
+    ("4", ":b6", 3, "♘", 0.9, None),  # not surely a figurine
+    ("4", ":b6", 3, "4", 1.0, None),
+    ("4", ":b6", 30, "♘", 1.0, None),  # too far
+    ("4", "b6", 3, "♘", 1.0, None),  # no capture
+    ("1", ":0", 3, "♘", 1.0, None),  # a result
+])
+def test_the_piece_of_a_capture_read_apart_is_put_back(monkeypatch, first, second, apart, seen, sure, read):
+    monkeypatch.setattr(glyph_ocr, "_word_glyphs", lambda gray, box, depth: [None] * len(seen))
+    monkeypatch.setattr(glyph_ocr, "_read_words", lambda model, words: [[(c, sure) for c in seen] for _ in words])
+    words = [glyph_ocr.Word((0, 0, 20, 20), first, 50), glyph_ocr.Word((20 + apart, 0, 60, 20), second, 50)]
+    got = glyph_ocr._captures_joined(words, {}, None, None)
+    assert got == ({0: read, 1: ""} if read else {})

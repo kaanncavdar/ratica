@@ -111,8 +111,16 @@ ZUGZWANG = "⨀"  # a ring with a dot in its middle, which the network takes for
 # fonts write "=∞" (``chessfonts``).
 STACKS = {("=", "∞"): "⯹", ("∞", "="): "=∞"}
 CLOSING = ".,;:)]"  # punctuation that may close a move
+# Glyphs drawn alike in many fonts, which the network tells apart badly: after the file of a square they are its rank.
+RANK_OF = {**dict.fromkeys("1lI|", "1"), **dict.fromkeys("5Ss", "5")}
 # The end of a move: its last square, or castling.
 MOVE_END = re.compile(r"[a-h][1-8]|[O0o][-–—−][O0o](?:[-–—−][O0o])?")
+
+# The glyphs of a word up to the file of its move's last square, with the piece or the capture before it, where the glyph
+# that follows is taken for the rank (``RANK_OF``).
+RANK_PLACE = re.compile(r"[(\[]?(?:\d+\.+)?([" + FIGURINES + r"][a-h]?[1-8]?[xX:]?|[a-h][xX:])?[a-h]"
+                        r"(?=[1lI|5Ss][" + re.escape(AFTER_MOVE + CLOSING) + r" ]*$)")
+PAWN_TO_5 = re.compile(r"(?<![^\W\d])[a-h]S(?!\w)")
 
 # A word that can be a move: its number ("12." or "12..."), then the glyph that may be a piece, then the rest.
 MOVE_WORD = re.compile(r"^(\d+\.(?:\.\.)?)?([^a-z\s])(\S+)?$")
@@ -126,6 +134,9 @@ SECOND_HALF = re.compile(r"[A-Z%](?=[x:×]?[a-h]|$)")
 # … and one it left in a word of its own, the square in the next, no further on than ``CLOSE`` times the line's height.
 LONE_PIECE = re.compile(r"^[(\[]?(?:\d+\.+)?[" + FIGURINES + "]$")
 CLOSE = 0.5
+# A capture written with a colon whose piece is a word of its own, read as anything ("4 :b6" for ♘:b6, "36...A) :c3").
+CAPTURE = re.compile(r":[a-h][1-8](?!\d)")
+TAKES = re.compile(r"([(\[]*(?:\d+\.+)?)\S{1,3}$")
 NESTED = 0.8  # a word with this share of its width inside the word before it is print read twice
 NUMBERED_PIECE = re.compile(r"^[(\[]?\d+\.+[" + FIGURINES + "]")
 SQUARE = re.compile(r"[a-h][1-8](?!\d)")
@@ -806,6 +817,29 @@ def _pieces_joined(words: list[Word], texts: dict[int, str]) -> dict[int, str]:
     return out
 
 
+def _captures_joined(words: list[Word], texts: dict[int, str], gray: np.ndarray, model: GlyphClassifier
+                     ) -> dict[int, str]:
+    """The captures whose piece Tesseract left in a word of its own (``CAPTURE``), put together as ``_joined_moves`` does
+    when the network surely sees a figurine there: the last glyph of that word, cut each way (``CUTS``)."""
+    pending, out = {}, {}
+    for i, (a, b) in enumerate(zip(words, words[1:])):
+        first, second = texts.get(i, a.text), texts.get(i + 1, b.text)
+        height = max(a.box[3] - a.box[1], b.box[3] - b.box[1])
+        piece = TAKES.match(first)
+        if (piece and CAPTURE.match(second) and 0 <= b.box[0] - a.box[2] <= CLOSE * height
+                and abs(a.box[3] - b.box[3]) <= height / 2):
+            pending[i] = piece[1], second
+    count = {}
+    for depth in CUTS:
+        todo = _cut_anew(gray, {i: words[i].box for i in pending if i not in out}, depth, count)
+        for (i, _), read in zip(todo, _read_words(model, [glyphs for _, glyphs in todo])):
+            number, second = pending[i]
+            char, sure = read[-1]
+            if char in tuple(FIGURINES) and sure >= SURE and (number or len(read) == 1):
+                out[i], out[i + 1] = number + char + second, ""
+    return out
+
+
 def _read_twice(words: list[Word], texts: dict[int, str]) -> list[int]:
     """The words that lie inside the one before them, which was read whole from its glyphs and ends with the same
     ("21...♕d8", whose box holds the next word, "d8")."""
@@ -912,6 +946,7 @@ def _read_again(words: list[Word], seen: dict[int, str], gray: np.ndarray, model
     if not apart and not book.letters:  # only a move with a figurine is put together
         new_text.update(_joined_moves(words, new_text, gray, model))
         new_text.update(_pieces_joined(words, new_text))
+        new_text.update(_captures_joined(words, new_text, gray, model))
     return new_text
 
 
@@ -942,14 +977,40 @@ def _read_anew(words: list[Word], new_text: dict[int, str], gray: np.ndarray, mo
     for depth in CUTS:  # a word whose glyphs are not all read surely is cut less deep and read again
         todo = _cut_anew(gray, pending, depth, count)
         for (i, _), read in zip(todo, _read_words(model, [glyphs for _, glyphs in todo])):
+            text = new_text.get(i, words[i].text)
+            if book.family == FIGURINE:
+                read = _with_rank(read, text)
             tries.setdefault(i, []).append(read)
-            if min(p for _, p in read) >= WORD_SURE:
+            if _all_sure(read, text):
                 del pending[i]
-                reading = _spelled_anew(read, new_text.get(i, words[i].text), words[i].sure, book)
+                reading = _spelled_anew(read, text, words[i].sure, book)
                 if reading is not None:
                     new_text[i] = reading
                     whole.add(i)
     return tries, whole
+
+
+def _with_rank(read: list[tuple[str, float]], text: str) -> list[tuple[str, float]]:
+    """A word's glyphs, the one that ends the square of a move read as its rank (``RANK_OF``): "♖xcl" is "♖xc1", "♗bS+"
+    is "♗b5+". Without a piece or a capture before the square it is one only where Tesseract, which saw the line, read a
+    capital (``text``, "fS"): "as" and "el" are words."""
+    chars = "".join(c if len(c) == 1 else " " for c, _ in read)  # a place for each glyph
+    move = RANK_PLACE.match(chars)
+    if move is None or read[move.end()][1] < LIKELY:
+        return read
+    if not move[1] and not PAWN_TO_5.search(text):
+        return read
+    return [*read[:move.end()], (RANK_OF[chars[move.end()]], 1.0), *read[move.end() + 1:]]
+
+
+def _all_sure(read: list[tuple[str, float]], text: str) -> bool:
+    """Whether every glyph of a word is read surely. Two may be read less so: the figurine ``text`` (the word so far)
+    already has, and the mark that closes the word when Tesseract read the same there (the network doubts a bold colon,
+    and "B♔d3:" stayed "Ba3:" for it)."""
+    last = read[-1][0]
+    agreed = len(read) > 1 and last in tuple(CLOSING) and text.endswith(last)
+    return all(p >= (LIKELY if c in tuple(FIGURINES) and c in text else WORD_SURE)
+               for c, p in (read[:-1] if agreed else read))
 
 
 def _spelled_anew(read: list[tuple[str, float]], current: str, sure: int = 0, book: Print = Print()
