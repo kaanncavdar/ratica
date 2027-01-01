@@ -233,3 +233,23 @@ def test_a_russian_reader_gets_russian_letters():
 def test_two_moves_joined_by_a_word_of_one_letter_are_translated(text, only):
     from ratica.notation import is_notation_only
     assert is_notation_only(text) is only
+
+
+@pytest.mark.parametrize("text, expected", [
+    # the numbered labels of a repertoire book: 331 of 2382 came back without them
+    ("B2.2) 16...dxe4 17.♘c5 is rather complicated.", ["B2.2) 16...dxe4 17.♘c5"]),
+    ("A1.2.1) In case of 18.Nc2 all is well.", ["A1.2.1)", "18.Nc2"]),
+    ("4.1) 4.♘f3 e5 and not that.", ["4.1) 4.♘f3 e5"]),
+    ("It scored 2.5) at most.", []),
+])
+def test_the_dotted_label_of_a_variation_is_kept(text, expected):
+    assert kept(text) == expected
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("While 13.♘e1!?⩲ is no weaker, 6.♗b5+!+– wins.", ["13.♘e1!?⩲", "6.♗b5+!+–"]),
+    ("Here 15.0-0-0?! b5!↑ is strong.", ["15.0-0-0?! b5!↑"]),
+    ("Was it 13.Ne1!? Yes.", ["13.Ne1!?"]),
+])
+def test_the_evaluation_after_a_mark_is_kept(text, expected):
+    assert kept(text) == expected

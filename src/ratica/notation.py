@@ -33,9 +33,9 @@ _NUMBER = (r"(?<![\d.,/])\d{1,3}(?!\d)"
            r"(?:\s*\.\s*(?:\.\.\.|…)|\.\s\.\s\.|\.\.\.|…|\.\.(?![.\d])|\s(?:\.\.\.|…)|\.(?![.\d])|\.(?=0[-–]0))")
 _SIGN = (r"\+/=|=/\+|\+/-|-/\+|[+][-–−—](?![-–−—+])|[-–−—][+]|[!?]{1,2}"
          r"|[±∓⩱⩲=∞□⨀⊙ʘ⇄⇆⌓△▼⯹⟳↑→⨁○Δ∆]")
-# A sign glued to the move, then the novelty mark "N", glued or after one space ("9...Ba6!N", "c4! N"); never the
-# knight that opens the next descriptive move ("N-KB3").
-_SUFFIX = r"(?:" + _SIGN + r"|oo(?![A-Za-z]))?(?: ?N(?![A-Za-z0-9\-–—]))?"
+# A sign glued to the move, or a mark and an evaluation ("13.Ne1!?⩲", "b5!↑"), then the novelty mark "N", glued or after
+# one space ("9...Ba6!N", "c4! N"); never the knight that opens the next descriptive move ("N-KB3").
+_SUFFIX = r"(?:[!?]{1,2}(?=[^\s!?]))?(?:" + _SIGN + r"|oo(?![A-Za-z]))?(?: ?N(?![A-Za-z0-9\-–—]))?"
 _CHECK = r"(?:\+(?=[-–−—]\+)|[+#†‡](?![-–−—/]))?"  # "Qe1+-+" is check then -+; "Rxe4+-" is not check
 _CAPTURE = "[x:×]"
 # OCR of old books spaces the capture out ("L : c3", "d : e5"): a space, never a line break, on either side,
@@ -172,8 +172,9 @@ def _with_variation_label(text: str, out: list[tuple[int, int]]) -> list[tuple[i
 
 
 # "a) 7...♕c7 8.exd6", "b2) The knight…", "1a) 14.Qe2", "2c11) The knight…": the label of a variation that opens
-# a text. Models write it as a word of their language ("a)" → "e)" in Portuguese) or drop it ("1a)").
-VARIATION_LABEL = re.compile(r"\s*((?:[A-Za-z]\d{0,2}|\d{1,2}[a-z](?:\d{1,2}[a-z]?)*)\))(?=\s)")
+# a text. Models write it as a word of their language ("a)" → "e)" in Portuguese) or drop it ("1a)", "A2.1)").
+VARIATION_LABEL = re.compile(r"\s*((?:[A-Za-z]\d{0,2}(?:\.\d{1,2})*|\d{1,2}(?:\.\d{1,2})+"
+                             r"|\d{1,2}[a-z](?:\d{1,2}[a-z]?)*)\))(?=\s)")
 
 
 # "12.Cd5 y 13.Cf3", "Nf3 o Nc3": the words "and" and "or" of one letter (Spanish, Portuguese, Italian, Russian…).
