@@ -1,8 +1,10 @@
 """Texts set in boxes and circles: which shapes hold a text, and where its translation goes."""
+import zipfile
+
 import pymupdf
 import pytest
 
-from ratica import frames
+from ratica import frames, render
 from ratica.extract import extract
 from ratica.layout import write_layout_pdf
 
@@ -174,3 +176,111 @@ def test_a_title_over_the_text_of_its_box_keeps_its_place(tmp_path):
     assert title.centred and not prose.centred and title.frame == prose.frame
     box, = out.search_for("Lembre-se sempre disto")
     assert abs((box.x0 + box.x1) / 2 - 210) < 1 and box.y1 < 176
+
+
+def _box_beside_a_column(page):
+    """A page of one column, a remark in a box beside it; the PDF writes the box's title, the column, its text."""
+    page.insert_textbox((50, 60, 370, 120), PROSE, fontsize=9)
+    page.draw_rect((230, 150, 370, 270), color=(0.8, 0, 0), fill=(0.9, 0.9, 1))
+    page.insert_textbox((238, 156, 362, 172), "Remember", fontsize=9, fontname="hebo")
+    page.insert_textbox((50, 150, 215, 270), "Left of it. " + PROSE, fontsize=9)
+    page.insert_textbox((238, 176, 362, 266), "In the box. " + PROSE, fontsize=9)
+    page.insert_textbox((50, 300, 370, 360), "Below it. " + PROSE, fontsize=9)
+    return page
+
+
+def _read(tmp_path, page):
+    page.parent.save(tmp_path / "in.pdf")
+    return extract(tmp_path / "in.pdf")
+
+
+def test_a_box_beside_a_column_is_read_whole(tmp_path):
+    book = _read(tmp_path, _box_beside_a_column(_page()))
+    texts = [b.text for b in book.blocks]
+    at = next(i for i, t in enumerate(texts) if t == "Remember")
+    assert texts[at + 1].startswith("In the box.")
+    assert [b.text[:9] for b in book.blocks if b.box] == ["Remember", "In the bo"]
+    assert len({b.box for b in book.blocks if b.box}) == 1
+
+
+def test_a_paragraph_goes_on_after_the_box_set_into_it(tmp_path):
+    page = _page()
+    page.insert_textbox((50, 60, 370, 85), "The rook enters the seventh rank and attacks the pawns there", fontsize=9)
+    page.draw_rect((50, 100, 370, 140))
+    page.insert_textbox((58, 106, 362, 136), "A remark in a box.", fontsize=9)
+    page.insert_textbox((50, 160, 370, 185), "while the king comes to the centre.", fontsize=9)
+    book = _read(tmp_path, page)
+    assert [b.text for b in book.blocks] == [
+        "The rook enters the seventh rank and attacks the pawns there while the king comes to the centre.",
+        "A remark in a box."]
+
+
+def test_a_box_is_never_the_rest_of_the_text_beside_it(tmp_path):
+    page = _page()
+    page.insert_textbox((50, 60, 370, 85), "The rook enters the seventh rank and attacks", fontsize=9)
+    page.draw_rect((50, 100, 370, 140))
+    page.insert_textbox((58, 106, 362, 136), "small words open this box.", fontsize=9)
+    assert len(_read(tmp_path, page).blocks) == 2
+
+
+def test_the_book_sets_a_box_again_with_its_colours_and_its_title_band(tmp_path):
+    page = _page()
+    page.draw_rect((50, 40, 370, 62), fill=(0, 0, 0.6), color=None)
+    page.draw_rect((50, 62, 370, 200), fill=(0.8, 0.8, 1), color=(0, 0, 0.6))
+    page.insert_textbox((58, 45, 362, 61), "Remember", fontsize=9, color=(1, 1, 1))
+    page.insert_textbox((58, 70, 362, 120), PROSE, fontsize=9)
+    page.insert_textbox((58, 125, 362, 180), "Second. " + PROSE, fontsize=9)
+    page.insert_textbox((50, 230, 370, 290), "Outside. " + PROSE, fontsize=9)
+    book = _read(tmp_path, page)
+    html = render._in_boxes([(b, f"<p>{b.text[:7]}</p>") for b in book.blocks])
+    assert html == ('<div class="box" style="background-color: #ccccff; color: #000000; border: 1px solid #000099">'
+                    '<div class="band" style="background-color: #000099; color: #ffffff"><p>Remembe</p></div>'
+                    '<p>The pla</p><p>Second.</p></div><p>Outside</p>')
+    write = render.write_epub(book, {}, tmp_path / "out.epub", "pt")
+    with zipfile.ZipFile(write) as z:
+        chapter = next(z.read(n).decode() for n in z.namelist() if n.endswith("chap_001.xhtml"))
+    assert chapter.count('class="box"') == 1 and chapter.count('class="band"') == 1
+    out = pymupdf.open(render.write_pdf(book, {}, tmp_path / "out.pdf", "pt"))
+    assert {"#000099", "#ccccff"} <= {f"#{frames._colour(d['fill']):06x}" for d in out[0].get_drawings() if d["fill"]}
+
+
+def test_white_behind_a_text_is_no_box_to_read_apart(tmp_path):
+    page = _page()
+    page.draw_rect((50, 60, 370, 120), fill=(1, 1, 1), color=None)
+    page.insert_textbox((58, 66, 362, 116), PROSE, fontsize=9)
+    assert [b.box for b in _read(tmp_path, page).blocks] == [None]
+
+
+def _spaced_cells(page):
+    page.draw_rect((48, 48, 256, 114))
+    for row in range(3):
+        for x in (50, 153):
+            page.draw_rect((x, 50 + 21 * row, x + 101, 69 + 21 * row))
+
+
+def test_a_table_of_cells_set_apart_is_no_box_nor_is_its_outline():
+    page = _page()
+    _spaced_cells(page)
+    assert _found(page) == []
+
+
+def test_a_box_whose_outline_reaches_into_the_gutter_leaves_the_columns_in_order(tmp_path):
+    page = _page()
+    for x, name in ((214, "Right"), (50, "Left")):
+        for i in range(3):
+            page.insert_textbox((x, 60 + 150 * i, x + 156, 160 + 150 * i), f"{name} {i}. {PROSE}", fontsize=9)
+    page.draw_rect((46, 164, 213, 200), fill=(0.9, 0.9, 0.9), color=None)
+    page.insert_textbox((50, 165, 206, 182), "Game 20", fontsize=9, align=1)
+    page.insert_textbox((50, 182, 206, 199), "Beverwijk 1953", fontsize=9, align=1)
+    book = _read(tmp_path, page)
+    assert [b.text[:7].strip(". ") for b in book.blocks] == [
+        "Left 0", "Game 20", "Beverwi", "Left 1", "Left 2", "Right 0", "Right 1", "Right 2"]
+
+
+def test_a_black_shadow_under_a_box_does_not_hide_its_text(tmp_path):
+    page = _page()
+    page.draw_rect((50, 60, 370, 120), fill=(0, 0, 0), color=None)
+    page.draw_rect((50, 60, 370, 120), fill=(0, 0, 0), color=None)
+    page.insert_textbox((58, 66, 362, 116), PROSE, fontsize=9)  # in black: a picture covers the shadow
+    box, = {b.box for b in _read(tmp_path, page).blocks}
+    assert (box.fill, box.stroke) == (None, 0)

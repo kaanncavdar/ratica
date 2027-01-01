@@ -298,8 +298,8 @@ def test_a_paragraph_whose_translation_does_not_fit_on_one_of_its_pages_stays_wh
         page = doc.new_page()
         y, other = (400, 100) if i == 0 else (100, 400)  # at the foot of one page and the head of the next
         page.insert_text((72, y), text, fontname="helv", fontsize=11)
-        if i == tight:  # boxed in: a longer text has nowhere to go
-            page.draw_rect(pymupdf.Rect(68, y - 14, 300, y + 4), color=(0, 0, 0), width=0.8)
+        if i == tight:  # hemmed in: a longer text has nowhere to go; open on the left, as a box is read apart
+            page.draw_polyline([(68, y - 14), (300, y - 14), (300, y + 4), (68, y + 4)], color=(0, 0, 0), width=0.8)
         page.insert_text((72, other), f"Another paragraph, on page {i + 1} only.", fontname="helv", fontsize=11)
     doc.save(tmp_path / "split.pdf")
     book = extract(tmp_path / "split.pdf")

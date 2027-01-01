@@ -7,6 +7,7 @@ letter renders, and only the glyphs that are used end up in the file.
 import hashlib
 import html
 from collections import defaultdict
+from itertools import groupby
 from pathlib import Path
 
 import pymupdf
@@ -33,6 +34,8 @@ h3, h4, h5, h6 { font-size: 11.5pt; margin: 12pt 0 6pt 0; }
 p { margin: 0 0 7pt 0; }
 p.item { margin: 0 0 4pt 16pt; text-indent: -12pt; }
 .centre { text-align: center; }
+div.box { margin: 8pt 0 10pt 0; padding: 6pt 9pt; }
+div.band { padding: 3pt 6pt; margin: 0 0 5pt 0; }
 p.item.centre { margin-left: 0; text-indent: 0; }
 pre { font-family: mono; font-size: 8.5pt; line-height: 1.3; background-color: #f3f4f6; padding: 6pt; margin: 0 0 8pt 0;
       white-space: pre-wrap; }
@@ -100,6 +103,27 @@ def _block_html(block, text: str, image_dir: str = "", board=None, unit: str = "
     return _text_block_html(block, text, runs)
 
 
+def _in_boxes(pieces) -> str:
+    """The HTML of ``pieces``, (block, its html) in order: what the book sets in one box is in one here."""
+    out = []
+    for box, inside in groupby(pieces, key=lambda p: p[0].box):
+        body = "".join(piece if box is None or b.band is None else _band(b.band, piece) for b, piece in inside)
+        out.append(body if box is None else f'<div class="box" style="{_box_style(box)}">{body}</div>')
+    return "".join(out)
+
+
+def _box_style(box) -> str:
+    # The text's colour goes with the background's: a reader's dark page would set white letters on a pale box.
+    colours = [f"background-color: #{box.fill:06x}; color: #{box.color:06x}"] if box.fill is not None else []
+    if box.stroke is not None:
+        colours.append(f"border: 1px solid #{box.stroke:06x}")
+    return "; ".join(colours)
+
+
+def _band(band: tuple[int, int], body: str) -> str:
+    return f'<div class="band" style="background-color: #{band[0]:06x}; color: #{band[1]:06x}">{body}</div>'
+
+
 def _centred(block) -> bool:
     """True when the book centres every line of ``block``."""
     return bool(block.parts) and all(p.centred for p in block.parts)
@@ -146,13 +170,13 @@ def _runs(blocks, translations, board, styled):
     for b in blocks:
         if _as_board(b, board):
             if text:
-                runs.append(("".join(text), False))
+                runs.append((_in_boxes(text), False))
                 text = []
             runs.append((_block_html(b, _text(b, translations), board=board), True))
         else:
-            text.append(_block_html(b, _text(b, translations), board=board, runs=styled.get(b.id, ())))
+            text.append((b, _block_html(b, _text(b, translations), board=board, runs=styled.get(b.id, ()))))
     if text:
-        runs.append(("".join(text), False))
+        runs.append((_in_boxes(text), False))
     return runs
 
 
@@ -264,6 +288,9 @@ def write_epub(book: Book, translations: dict[str, str], path, lang: str, board=
 
     style = epub.EpubItem(uid="style", file_name="style/book.css", media_type="text/css",
                           content="pre { white-space: pre-wrap; font-family: monospace; } "
+                                  "h4, h5, h6 { font-size: 1.05em; } "
+                                  "div.box { margin: 1em 0; padding: 0.5em 0.8em; } "
+                                  "div.band { margin: 0 0 0.5em 0; padding: 0.2em 0.5em; } "
                                   ".centre { text-align: center; } p.item.centre { margin-left: 0; text-indent: 0; } "
                                   + MOVE_CSS + " "
                                   + figurines.CSS.replace("url(", "url(../fonts/")
@@ -282,9 +309,8 @@ def write_epub(book: Book, translations: dict[str, str], path, lang: str, board=
     items = []
     for n, ch in enumerate(chapters, start=1):
         item = epub.EpubHtml(title=ch["title"] or book.title, file_name=f"chap_{n:03d}.xhtml", lang=lang)
-        item.content = "".join(_block_html(b, _text(b, translations), image_dir="images/", board=board, unit="em",
-                                           runs=(runs or {}).get(b.id, ()))
-                               for b in ch["blocks"])
+        item.content = _in_boxes([(b, _block_html(b, _text(b, translations), image_dir="images/", board=board,
+                                                  unit="em", runs=(runs or {}).get(b.id, ()))) for b in ch["blocks"]])
         item.add_item(style)
         ebook.add_item(item)
         items.append(item)
@@ -304,19 +330,28 @@ TITLE_LEVELS = 4  # the title, the subtitle and the author of a title page, and 
 def _chapters(book: Book, translations: dict[str, str], board) -> list[dict]:
     """The EPUB's chapters ({"title", "blocks"}): one per heading of the first level that has several (a
     title page set larger than the chapters is a level of its own) or of one above it; anything before the first
-    heading opens the book."""
+    heading opens the book. A title set as several headings one under the other ("Chapter 1" / "Detecting the threat")
+    opens one chapter."""
     blocks = list(_reflowable(book, board))
     cut = _chapter_level(blocks)
     chapters, current = [], None
     for b in blocks:
         top = b.kind == "heading" and b.level <= cut
-        if current is None or (top and current["blocks"]):
+        goes_on = top and current is not None and _title_goes_on(current["blocks"], b, cut)
+        if goes_on:
+            current["title"] += f" {_text(b, translations)}"
+        elif current is None or (top and current["blocks"]):
             current = {"title": None, "blocks": []}
             chapters.append(current)
         if top and current["title"] is None:
             current["title"] = _text(b, translations)
         current["blocks"].append(b)
     return chapters
+
+
+def _title_goes_on(blocks: list[Block], b: Block, cut: int) -> bool:
+    """``b`` stands right under the headings that open the chapter of ``blocks``, on their page."""
+    return bool(blocks) and all(o.kind == "heading" and o.level <= cut and o.page == b.page for o in blocks)
 
 
 def _chapter_level(blocks: list[Block]) -> int:
