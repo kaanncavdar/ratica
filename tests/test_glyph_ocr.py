@@ -259,6 +259,7 @@ def _sure(word: str, unsure: dict | None = None) -> list[tuple[str, float]]:
 
 @pytest.mark.parametrize("text, reads, expected", [
     ("11.0-0£)", _sure("11.0-0⩲)", {"0": 0.62}), "11.0-0⩲)"),  # castling, the zeros doubted
+    ("11.0—0£)", _sure("11.0-0⩲)", {"0": 0.62}), "11.0—0⩲)"),  # … with the long dash of an old book
     ("12.e300]", _sure("12.e3∞1", {"1": 0.79}), "12.e3∞]"),  # the bracket read as "1": Tesseract's stays
     ("2xg5+.", _sure("♘xg5⩲.", {"♘": 0.81}), "2xg5⩲."),  # the move stays as Tesseract read it
     ("12.e3", _sure("12.e3⩲"), "12.e3⩲"),  # Tesseract dropped the sign

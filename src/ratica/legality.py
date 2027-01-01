@@ -42,7 +42,7 @@ LOOKALIKES = {frozenset(p) for p in ("WQ", "&K", "LK", "8B", "2R", "2B", "ce", "
                                      "68", "gq", "gd", "ad", "ao", "17", "14", "4d", "6b", "6d", "Eh", "tf", "DQ")}
 _NUMBER = re.compile(r"\s*(\d{1,3})(?!\d)([\s.…]*)")
 _BARE_NUMBER = re.compile(r"(?<![\w.,/])(\d{1,3})\s+$")
-_CASTLING = re.compile(r"[Oo0QD]\s?[-–—]\s?[Oo0QD](\s?[-–—]\s?[Oo0QD])?")
+_CASTLING = re.compile(r"[Oo0QD]\s?[-–—−]\s?[Oo0QD](\s?[-–—−]\s?[Oo0QD])?")
 _WORD = re.compile(r"\s*([^\s()\[\],;]{2,9})")
 _GARBLED = re.compile(r"(?=\S*[a-h1-8])(?=\S*[^\W\d_])(?=\S*[^\Wa-zA-Z])\S+|(?=\S*[a-h1-8])\S*[^\w\s]\S+")
 _GLUE = re.compile(r"[\s()\[\],;]*")
@@ -414,12 +414,12 @@ def _unlike(read: str, form: str) -> float:
 
 def suspects(book: Book, source: str = "en") -> list[Suspect]:
     """The moves of ``book``, written in the letters of the language ``source``, that cannot be played where they
-    stand while one spelled almost like them can, and the moves that follow it too. Only scanned pages are looked at:
+    stand while one spelled almost like them can, and the moves that follow it too. Only pages read by OCR are looked at:
     in a digital book the characters are the printer's own."""
-    if not book.scanned_pages:
+    if not book.ocr_pages:
         return []
     pages = {b.id: b.page for b in book.blocks}
-    return [s for s in _suspects(book, source)[0] if pages[s.block_id] in book.scanned_pages]
+    return [s for s in _suspects(book, source)[0] if pages[s.block_id] in book.ocr_pages]
 
 
 def _suspects(book: Book, source: str) -> tuple[list[Suspect], int]:

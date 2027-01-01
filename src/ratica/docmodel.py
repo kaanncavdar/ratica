@@ -119,11 +119,18 @@ class Book:
     warnings: list[str] = field(default_factory=list)  # things the reader should know before translating
     # Pages that are a scan with an invisible OCR text layer: never rewritten in place (see ``scanned``).
     scanned_pages: set[int] = field(default_factory=set)
+    # Pages that keep their layout, whose moves come from a new reading of their picture (see ``retyped``).
+    retyped_pages: set[int] = field(default_factory=set)
     contents_pages: set[int] = field(default_factory=set)  # tables of contents and indexes (see ``contents``)
     # {page: degrees} of the pages that lie on their side in the PDF: the boxes of their texts are those of the page
     # turned upright (see ``sideways``).
     sideways: dict[int, int] = field(default_factory=dict)
     author: str = ""
+
+    @property
+    def ocr_pages(self) -> set[int]:
+        """The pages whose moves an OCR program read, which may be wrong."""
+        return self.scanned_pages | self.retyped_pages
 
     @property
     def scanned(self) -> bool:

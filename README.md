@@ -166,7 +166,8 @@ This fork translates chess books without touching a single move.
 - **Scans with garbled moves**: most OCR programs know no figurines, and leave scans whose text has hardly a whole move.
   The window points such a book out and, if you ask, reads three pages again to compare; only when that reads many more
   moves does it offer to read the book again (`--reread` does the same; `--no-reread` goes back to the scan's own text).
-  Your PDF is never changed.
+  Your PDF is never changed. In a book that Acrobat set again in type cut from the scan (*ClearScan*), only the moves
+  are taken from the new reading: the prose, the sizes and the places stay as they are in the PDF.
 - **Your own glossary**: *Glossary → Edit…* in the app says how a term is to be translated in all your books
   ("outpost" → "casa forte"), typed or read from a table (.csv, .xlsx, .ods). Your terms come before the ones Ratica
   brings. Translating a book again then redoes only the texts that have the terms you changed. The command line uses

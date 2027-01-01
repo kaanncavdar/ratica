@@ -4,6 +4,7 @@ is worth it, and the reader decides.
 Most OCR programs know no figurines: in the books printed with them, hardly a move of the text layer is whole, and Ratica
 reads ten times as many. In the books printed with letters the layer they came with is as good or better, and stays. So
 nothing is read again unless the trial shows the first case; which of the two a book is cannot be told from its layer.
+The same goes for the books Acrobat set anew in type of its own (``retyped``), whose layout stays.
 """
 import os
 import re
@@ -15,7 +16,7 @@ from typing import NamedTuple
 
 import pymupdf
 
-from . import copies, glyph_ocr, layers, textocr
+from . import copies, glyph_ocr, layers, retyped, textocr
 from .detect import detect_language
 
 FEW_MOVES = 8  # whole moves of pieces a page: a layer with fewer of them may be garbled
@@ -40,6 +41,7 @@ class Trial(NamedTuple):
     after: int = 0
     pages: int = 0  # the book's pages that would be read
     seconds: float = 0  # … and about how long that takes
+    in_place: bool = False  # the book keeps its pages, and only the moves of its text change
 
 
 def _tried(doc, pages: list[int]) -> list[int]:
@@ -62,13 +64,20 @@ def _language(doc, pages: list[int], source: str | None) -> str:
     return detect_language(" ".join(w for i in some for w in LETTERS.findall(doc[i].get_text()))) or "en"
 
 
+def _ocr_pages(doc, scanned_pages) -> list[int]:
+    """The pages (0-based) whose text an OCR program may have written: ``scanned_pages`` (1-based), and those set in
+    fonts cut from a scan."""
+    return sorted({*(p - 1 for p in scanned_pages or ()), *retyped.pages(doc)})
+
+
 def may_be_garbled(text_pdf, scanned_pages, source: str | None = None) -> bool:
     """The PDF is a scan whose text layer has hardly a whole move of a piece: worth a trial, if it is a chess book.
     ``scanned_pages`` are those ``extract`` found (1-based)."""
-    if not scanned_pages or copies.key_of(text_pdf) != copies.THE_PDF:  # no scan, or read by Ratica already
+    if copies.key_of(text_pdf) != copies.THE_PDF:  # read by Ratica already
         return False
     with pymupdf.open(text_pdf) as doc:
-        tried = layers.layered_pages(doc, _tried(doc, [p - 1 for p in sorted(scanned_pages)]))
+        pages = _ocr_pages(doc, scanned_pages)
+        tried = textocr.replaceable(doc, _tried(doc, pages)) if pages else []
         if not tried:
             return False
         lang = _language(doc, tried, source)
@@ -85,9 +94,10 @@ def trial(pdf, source: str | None = None, scanned_pages=None) -> Trial:
     if exe is None:
         return Trial(missing=TESSERACT)
     with pymupdf.open(pdf) as doc:
-        pages = [p - 1 for p in sorted(scanned_pages)] if scanned_pages else sorted(
-            {*layers.layered_pages(doc), *textocr.unread_pages(doc)})
-        tried = layers.layered_pages(doc, _tried(doc, pages))
+        typed = retyped.pages(doc)
+        pages = [p - 1 for p in sorted(scanned_pages)] if scanned_pages and not typed else sorted(
+            {*textocr.replaceable(doc), *textocr.unread_pages(doc)})
+        tried = textocr.replaceable(doc, _tried(doc, pages))
         if not tried:
             return Trial()
         glyphs = glyph_ocr.load()
@@ -98,10 +108,11 @@ def trial(pdf, source: str | None = None, scanned_pages=None) -> Trial:
         if data not in textocr.installed_languages(exe):
             return Trial(missing=LANGUAGE, lang=lang)
         before = sum(layers.piece_moves(doc[i].get_text(), lang) for i in tried)
+        in_place = typed == pages
         texts, family, seconds = _read(exe, doc, tried, data, glyphs)
     after = sum(layers.piece_moves(t, lang) for t in texts)
     better = family == "figurine" and after >= TIMES_MORE * before and after >= LEAST_MOVES * len(tried)
-    return Trial(better, "", lang, family, before, after, len(pages), seconds * len(pages))
+    return Trial(better, "", lang, family, before, after, len(pages), seconds * len(pages), in_place)
 
 
 def _read(exe, doc, pages: list[int], data: str, glyphs) -> tuple[list[str], str, float]:
