@@ -201,3 +201,20 @@ def test_a_correction_of_an_unfinished_book_waits_for_its_translation(qtbot, boo
     d.editor.setPlainText("Corrigido, Nf3.")
     d.close_button.click()
     assert "when its translation is finished" in w.status.text()
+
+
+def test_a_correction_of_before_the_book_was_read_again_is_offered(qtbot, book):
+    """The book was read again and one text reads otherwise: what the reader had made of it is a click away."""
+    store = JobStore(book[2])
+    was = KNIGHT.replace("centre", "cenfre")
+    store.db.execute("INSERT INTO corrected (hash, src, out, page) VALUES ('h', ?, 'O cavalo quer o centro.', 2)", (was,))
+    store.db.commit()
+    store.close()
+    d = _dialog(qtbot, book)
+    assert d.earlier_button.isHidden()  # the other text has none
+    d.filter.setCurrentIndex(d.filter.findData(TO_CHECK))
+    assert _texts(d) == [KNIGHT] and not d.earlier_button.isHidden() and d.row.label == "corrected before"
+    d.earlier_button.click()
+    assert d.editor.toPlainText() == "O cavalo quer o centro." and d.earlier_button.isHidden()
+    d.save()
+    assert d.row.corrected and JobStore(book[2]).entries()[d.row.block.id][1] == "O cavalo quer o centro."

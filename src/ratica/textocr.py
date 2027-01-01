@@ -88,7 +88,7 @@ def installed_languages(exe) -> set[str]:
 def unread_pages(doc) -> list[int]:
     """The scanned pages (0-based) that have no text at all, when they make the book a scan: none for a book
     with a scanned cover or a photograph over a page or two."""
-    pages = [i for i, page in enumerate(doc) if scanned.is_scanned(page) and not scanned.has_text(page)]
+    pages = [i for i, page in enumerate(doc) if not scanned.has_text(page) and scanned.is_scanned(page)]
     enough = len(pages) >= MIN_PAGES or len(pages) == doc.page_count
     return pages if enough and len(pages) >= MIN_SHARE * doc.page_count else []
 

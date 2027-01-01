@@ -677,3 +677,91 @@ def test_what_was_made_has_a_row_of_buttons_of_its_own(qtbot, ready):
     qtbot.waitUntil(lambda: w.start_button.y() > 0)
     assert w.correct_button.geometry().center().y() == pytest.approx(w.start_button.geometry().center().y(), abs=2)
     assert w.open_pdf_button.y() >= w.start_button.geometry().bottom()
+
+
+def _reading_stands_in(monkeypatch, scan, copy):
+    """A scan whose reading stops half way when asked to, and is whole the next time."""
+    state = {"read": False, "asked": []}
+
+    def readable(pdf, on_progress=None, should_stop=None, used="", again=False, **k):
+        if on_progress:
+            state["asked"].append(again)
+            for n in range(1, 200):
+                on_progress(n, 200)
+                if should_stop():
+                    return pdf
+                time.sleep(0.01)
+                if len(state["asked"]) > 1:
+                    break
+            state["read"] = True
+        return copy if state["read"] else pdf
+
+    import time
+    monkeypatch.setattr(gui.textocr, "pending", lambda pdf, used="": 0 if state["read"] else 200)
+    monkeypatch.setattr(gui.textocr, "incomplete", lambda pdf: not state["read"])
+    monkeypatch.setattr(gui.textocr, "readable", readable)
+    return state
+
+
+def test_the_reading_of_a_scan_is_paused_and_gone_on_with(qtbot, ready, book_pdf, tmp_path, monkeypatch):
+    scan = tmp_path / "scan.pdf"
+    scan.write_bytes(book_pdf.read_bytes())
+    state = _reading_stands_in(monkeypatch, scan, book_pdf)
+    w = gui.MainWindow()
+    qtbot.addWidget(w)
+    w.open_pdf(scan)
+    qtbot.waitUntil(lambda: w.pause_button.isVisibleTo(w) and "of 200" in w.status.text(), timeout=5000)
+    with qtbot.waitSignal(w.job_done, timeout=5000):
+        w.pause_button.click()
+        assert "pages in progress" in w.status.text()
+    assert not w.busy and w.book is None and not w.pause_button.isVisibleTo(w)
+    assert "Paused" in w.book_info.text() and "Go on reading" in w.book_info.text()
+    with qtbot.waitSignal(w.book_opened, timeout=20000):
+        w.book_info.linkActivated.emit("go on")
+    assert w.book is not None and state["asked"] == [False, False] and not w.pause_button.isVisibleTo(w)
+
+
+@pytest.mark.parametrize("wanted", [True, False])
+def test_a_garbled_scan_is_read_again_only_when_the_reader_says_so(qtbot, ready, book_pdf, monkeypatch, wanted):
+    chosen, asked = [], []
+    monkeypatch.setattr(gui.reread, "may_be_garbled", lambda *a: True)
+    monkeypatch.setattr(gui.reread, "trial", lambda *a: gui.reread.Trial(True, "", "en", "figurine", 0, 90, 200, 1200))
+    monkeypatch.setattr(gui.reread, "choose", lambda pdf, again, trial: chosen.append(again))
+
+    def answer(box):
+        asked.append(box.text())
+        next(b for b in box.buttons() if b.text() == ("Read again" if wanted else "Use it as it is")).click()
+
+    monkeypatch.setattr(gui.QMessageBox, "exec", answer)
+    w = gui.MainWindow()
+    qtbot.addWidget(w)
+    _open(qtbot, w, book_pdf)
+    assert "look garbled" in w.book_info.text() and w.start_button.isEnabled()  # nothing is asked by itself
+    read = []
+    monkeypatch.setattr(w, "read_scan", lambda pages, again: read.append((pages, again)))
+    w.book_info.linkActivated.emit("reread")
+    qtbot.waitUntil(lambda: bool(chosen), timeout=5000)
+    assert chosen == [wanted] and read == ([(200, True)] if wanted else [])
+    assert "about 20 min" in asked[0] and "paused" in asked[0]
+
+
+@pytest.mark.parametrize("missing, says", [("tesseract", "Tesseract is missing"), ("glyphs", "glyph model is missing"),
+                                           ("language", "German")])
+def test_what_is_missing_to_read_a_scan_again_is_said(qtbot, ready, missing, says):
+    w = gui.MainWindow()
+    qtbot.addWidget(w)
+    text, button = w._reading_question(gui.reread.Trial(missing=missing, lang="de"))
+    assert "garbled" in text and says in text and button == "How to install"
+
+
+def test_the_copies_no_translation_uses_are_shown_and_deleted(qtbot, ready, monkeypatch):
+    size, asked = [3_200_000_000], []
+    monkeypatch.setattr(gui, "copies_size", lambda but=None: size[0])
+    monkeypatch.setattr(gui, "remove_copies", lambda but=None: size.__setitem__(0, 0))
+    monkeypatch.setattr(gui.QMessageBox, "question",
+                        lambda parent, title, text: asked.append(text) or gui.QMessageBox.StandardButton.Yes)
+    w = gui.MainWindow()
+    qtbot.addWidget(w)
+    assert "Copies of scanned books no translation uses: 3.2 GB" in w.storage.text()
+    w.storage.linkActivated.emit("copies")
+    assert "3.2 GB" in asked[0] and "Copies" not in w.storage.text()

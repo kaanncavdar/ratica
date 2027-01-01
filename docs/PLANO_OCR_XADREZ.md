@@ -133,6 +133,10 @@ Fração dos tokens com casa que não formam lance, na leitura de hoje. Nas pág
 
 ## 4. Ordem
 
+**Situação em 31/12/2026** (ramo `ocr-etapa-1`): P1a, P2, P3, P4 e P5 implementados; P7 implementado e desligado por
+padrão (só relê quando o leitor pede); P1b com as 24 páginas sorteadas em `bench/data/local/ocr/`, à espera da
+transcrição; P6 à espera da decisão sobre os pesos.
+
 Um PR por linha. "Precisa de" é a dependência real; o que não depende pode andar junto.
 
 | Passo | O que entrega | Precisa de |

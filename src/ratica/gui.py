@@ -114,6 +114,21 @@ def _book_info(book, chess: bool) -> str:
     return info
 
 
+def _reading_offers(pdf: Path, book) -> str:
+    """What can be done about the reading of a scanned book's pages, as lines under its name, each with its link."""
+    def line(text, what, link):
+        return f'<br>{text} · <a href="{what}">{link}</a>'
+
+    if textocr.outdated(pdf, book.source):
+        failed = len(textocr.unread(Path(book.source)))
+        if failed:
+            return line("⚠ " + tr("{n} pages could not be read", n=number(failed)), "again", tr("try again"))
+        return line(tr("An earlier version of Ratica read these pages"), "again", tr("read them again"))
+    if reread.may_be_garbled(book.source, book.scanned_pages):
+        return line("⚠ " + tr("The moves in the text of this scan look garbled"), "reread", tr("read its pages again"))
+    return ""
+
+
 def _choose(combo: QComboBox, value: str) -> None:
     """Select the entry of ``combo`` that stands for ``value``, if it has one."""
     idx = combo.findData(value)
@@ -609,18 +624,22 @@ class MainWindow(QMainWindow):
             try:
                 used = copy_used(pdf, pdf.parent, lang)
                 pages = textocr.pending(pdf, used) if read_scan else 0
-                self.bridge.done.emit(("scan needed", pages) if pages else
-                                      ("book", extract(textocr.readable(pdf, used=used))))
+                if pages:
+                    self.bridge.done.emit(("scan needed", pages))
+                    return
+                book = extract(textocr.readable(pdf, used=used))
+                self.bridge.done.emit(("book", (book, _reading_offers(pdf, book))))
             except Exception as e:  # a damaged PDF, or one with a password
                 self.bridge.done.emit(("unreadable", unreadable(pdf, e)))
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _show_book(self, book):
+    def _show_book(self, read: tuple):
+        book, offers = read
         self.busy = False
         self.book = book
         chess = is_chess_book(self.book)
-        self.book_info.setText(_book_info(self.book, chess) + self._reading_offers())
+        self.book_info.setText(_book_info(self.book, chess) + offers)
         for w in self._chess_widgets():
             w.setVisible(chess)
         sample = " ".join(b.text for b in self.book.blocks if b.translatable)[:20000]
@@ -629,19 +648,6 @@ class MainWindow(QMainWindow):
             self.set_source(detected)
         self._refresh()
         self.book_opened.emit(self.book)
-
-    def _reading_offers(self) -> str:
-        """What can be done about the reading of a scanned book's pages, each with its link."""
-        source = self.book.source
-        if textocr.outdated(self.pdf, source):
-            failed = len(textocr.unread(Path(source)))
-            return f"<br>⚠ {tr('{n} pages could not be read', n=number(failed))} · <a href=\"again\">{tr('try again')}</a>" \
-                if failed else (f"<br>{tr('An earlier version of Ratica read these pages')} · "
-                                f"<a href=\"again\">{tr('read them again')}</a>")
-        if reread.may_be_garbled(source, self.book.scanned_pages):
-            return (f"<br>⚠ {tr('The moves in the text of this scan look garbled')} · "
-                    f"<a href=\"reread\">{tr('read its pages again')}</a>")
-        return ""
 
     def _on_info_link(self, what: str):
         if not self.busy:
@@ -656,11 +662,11 @@ class MainWindow(QMainWindow):
         self.busy = True
         self.status.setText(tr("Reading a few pages to compare…"))
         self._refresh()
-        pdf, source = self.pdf, self.source()
+        pdf, source, pages = self.pdf, self.source(), self.book.scanned_pages
 
         def work():
             try:
-                self.bridge.done.emit(("tried", reread.trial(pdf, source)))
+                self.bridge.done.emit(("tried", reread.trial(pdf, source, pages)))
             except Exception as e:
                 (paths.logs_dir() / "last-error.txt").write_text(traceback.format_exc(), encoding="utf-8")
                 self.bridge.failed.emit(f"{tr('The scanned pages could not be read')}: {said(str(e))}")

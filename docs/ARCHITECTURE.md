@@ -31,6 +31,7 @@ All modules live in `src/ratica/`.
 | `keeplist.py` | The do-not-translate list, typed or read from a file (text, CSV, spreadsheet). | – |
 | `notation.py`, `chessfonts.py`, `figurines.py`, `glyph_images.py` | Chess notation found in the text and kept as it is, figurine fonts decoded, figurines set tight, figurines drawn as pictures read. | regex, PyMuPDF |
 | `positions.py`, `diagram_ocr.py`, `boardfonts.py` | The position of a diagram (from a diagram font, or read from its picture with ChessVisionOFF's piece classifier) and diagrams set again in a diagram font. | PyMuPDF, numpy |
+| `copies.py`, `layers.py`, `reread.py` | The copies of scanned books and the translations that use them; taking a poor text layer off a copy; the trial that tells whether a scan is worth reading again. | PyMuPDF, numpy |
 | `textocr.py`, `scanned.py`, `glyph_ocr.py`, `picturetext.py` | Scanned pages read with Tesseract (figurines and signs with ChessVisionOFF's glyph classifier), scans with an OCR layer already, and titles drawn as pictures. | Tesseract, PyMuPDF |
 | `contents.py` | Tables of contents and indexes: one entry a line, the title translated, the page number kept. | PyMuPDF |
 | `hardware.py`, `install.py`, `tune.py` | Probe the GPU, download the matching llama.cpp build and the model (pinned by SHA-256, resumable), and measure how many paragraphs to run at once. | requests, psutil |

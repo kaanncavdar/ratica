@@ -21,7 +21,15 @@ def layered_pages(doc, pages=None) -> list[int]:
     """The scanned pages (0-based), of ``pages`` if given, with a text layer none of which is seen: another may take its
     place."""
     return [i for i in (range(len(doc)) if pages is None else pages) if scanned.has_text(doc[i])
-            and scanned.picture_cover(doc[i]) >= scanned.SCAN_COVER and scanned.invisible_share(doc[i]) == 1.0]
+            and scanned.invisible_share(doc[i]) == 1.0 and _pictured(doc[i])]
+
+
+def _pictured(page) -> bool:
+    """Pictures cover the page as a scan's do (``scanned.picture_cover``, which is slower: it looks each one up)."""
+    covered = set()
+    for info in page.get_image_info():
+        covered.update(scanned.grid_cells(page, pymupdf.Rect(info["bbox"])))
+    return len(covered) >= scanned.SCAN_COVER * scanned.COVER_GRID ** 2
 
 
 def piece_moves(text: str, lang: str = "en") -> int:

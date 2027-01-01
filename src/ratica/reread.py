@@ -24,6 +24,9 @@ LEAST_MOVES = 5  # … and this many a page
 TRIAL_PAGES = 3
 SQUARE, SQUARES = re.compile(r"[a-h][1-8]"), 3  # a chess book names this many squares a page, however garbled
 FULL_PAGE = 300  # characters
+LETTERS = re.compile(r"(?<!\w)[^\W\d_]{2,}(?!\w)")
+ROUND = 4  # pages before and after each one tried, to tell the language
+LOOKED_AT = 30  # pages looked through for each of those tried
 TESSERACT, GLYPHS, LANGUAGE = "tesseract", "glyphs", "language"  # what may be missing to read a book again
 
 
@@ -40,17 +43,23 @@ class Trial(NamedTuple):
 
 
 def _tried(doc, pages: list[int]) -> list[int]:
-    """A few full pages, from the middle of the book."""
+    """A few full pages with squares named on them, apart from each other, from the middle of the book."""
     middle = pages[len(pages) // 4:3 * len(pages) // 4 + 1]
-    full = [i for i in middle if len(doc[i].get_text()) > FULL_PAGE] or middle
-    step = max(1, len(full) // TRIAL_PAGES)
-    return full[step // 2::step][:TRIAL_PAGES]
+    step = -(-len(middle) // TRIAL_PAGES)
+    parts = [middle[n:n + step] for n in range(0, len(middle), step or 1)]
+    return [next((i for i in part[:LOOKED_AT] if _full(doc[i].get_text())), part[len(part) // 2]) for part in parts]
+
+
+def _full(text: str) -> bool:
+    return len(text) > FULL_PAGE and SQUARE.search(text) is not None
 
 
 def _language(doc, pages: list[int], source: str | None) -> str:
+    """The language given, or told from the pages round those tried: moves and diagrams say nothing of it."""
     if source and source != "auto":
         return source
-    return detect_language(" ".join(doc[i].get_text() for i in pages)) or "en"
+    some = sorted({i + n for i in pages for n in range(-ROUND, ROUND + 1) if 0 <= i + n < len(doc)})
+    return detect_language(" ".join(w for i in some for w in LETTERS.findall(doc[i].get_text()))) or "en"
 
 
 def may_be_garbled(text_pdf, scanned_pages, source: str | None = None) -> bool:
@@ -69,29 +78,30 @@ def may_be_garbled(text_pdf, scanned_pages, source: str | None = None) -> bool:
             layers.piece_moves(t, lang) for t in texts) < FEW_MOVES * len(tried)
 
 
-def trial(pdf, source: str | None = None) -> Trial:
-    """Read a few pages of the scan again, and compare the whole moves with those of its own layer."""
+def trial(pdf, source: str | None = None, scanned_pages=None) -> Trial:
+    """Read a few pages of the scan again, and compare the whole moves with those of its own layer. ``scanned_pages``
+    (1-based), when the caller knows them, saves looking for them."""
     exe = textocr.find_tesseract()
     if exe is None:
         return Trial(missing=TESSERACT)
     with pymupdf.open(pdf) as doc:
-        layered = layers.layered_pages(doc)
-        if not layered:
+        pages = [p - 1 for p in sorted(scanned_pages)] if scanned_pages else sorted(
+            {*layers.layered_pages(doc), *textocr.unread_pages(doc)})
+        tried = layers.layered_pages(doc, _tried(doc, pages))
+        if not tried:
             return Trial()
         glyphs = glyph_ocr.load()
         if glyphs is None:
             return Trial(missing=GLYPHS)
-        tried = _tried(doc, layered)
         lang = _language(doc, tried, source)
         data = textocr.TESSERACT_LANGS.get(lang)
         if data not in textocr.installed_languages(exe):
             return Trial(missing=LANGUAGE, lang=lang)
         before = sum(layers.piece_moves(doc[i].get_text(), lang) for i in tried)
-        pages = len({*layered, *textocr.unread_pages(doc)})
         texts, family, seconds = _read(exe, doc, tried, data, glyphs)
     after = sum(layers.piece_moves(t, lang) for t in texts)
     better = family == "figurine" and after >= TIMES_MORE * before and after >= LEAST_MOVES * len(tried)
-    return Trial(better, "", lang, family, before, after, pages, seconds * pages)
+    return Trial(better, "", lang, family, before, after, len(pages), seconds * len(pages))
 
 
 def _read(exe, doc, pages: list[int], data: str, glyphs) -> tuple[list[str], str, float]:

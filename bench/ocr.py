@@ -9,7 +9,8 @@ reader gets. Two picks of pages: the densest in signs (those of ``bench/sinais.p
     uv run python bench/ocr.py table --label p2 --against base
 
     uv run python bench/ocr.py strays --label p2      figurines read in books printed with letters (there are none)
-    uv run python bench/ocr.py gold --label p2        real scans against the pages transcribed by hand
+    uv run python bench/ocr.py sheets                 the pages of real scans to transcribe by hand, drawn by lot
+    uv run python bench/ocr.py gold --label p2        real scans against the pages transcribed
 
 Items are counted page by page as multisets: of the reference, found, and read where the page has none (so one
 misread move counts as one lost and one too many). A piece's letter and its figurine count as the same. Results go to
@@ -47,6 +48,14 @@ LETTER_BOOKS = {
     "Brinckmann": "deu", "Gunderam": "deu", "Gutmayer": "deu", "Estrin": "deu", "1937 Kemeri": "deu",
     "Kasparian": "eng", "Kmoch": "nld", "Neumann": "fra", "Pachman L. Modern": "eng", "Болеславский": "rus",
 }
+# Real scans printed with figurines, to be transcribed by hand (part of the file's name, language).
+GOLD_BOOKS = {
+    "Aagaard": ("A Matter of Endgame Technique", "en"), "Yusupov4": ("metodo_Yusupov_4", "es"),
+    "Vishy": ("Vishy_Anand", "en"), "Gallagher": ("GALLAGHER", "en"), "FloresRios": ("Flores Rios", "en"),
+    "SecretsTraining": ("Secrets of Chess Training School", "en"), "Karpov1": ("Combinations -World Champions-1", "en"),
+    "Burgess": ("Burgess G", "en"),
+}
+PER_GOLD = 3
 
 FIGURES = str.maketrans({**dict(zip("♔♕♖♗♘", "KQRBN")), **dict(zip("♚♛♜♝♞", "KQRBN")), "×": "x", "–": "-", "−": "-",
                          "—": "-", "Δ": "∆", "△": "∆", "ﬁ": "fi", "ﬂ": "fl", "’": "'", "✝": "†"})
@@ -228,6 +237,27 @@ def strays(part: str, label: str, pages: int) -> None:
     print(f"{part}: {len(found)} figurines in {len(kept)} pages (family {family})", found[:8], flush=True)
 
 
+def sheets() -> None:
+    """The pages of ``GOLD_BOOKS`` to be transcribed, by lot: each as a picture, and a file per book to write in. One of
+    a book's pages is sealed: it is transcribed too, and read only for the last test. A file there already stays."""
+    GOLD.mkdir(parents=True, exist_ok=True)
+    for name, (part, lang) in GOLD_BOOKS.items():
+        src = pymupdf.open(next(f for f in SCANS.glob("*.pdf") if part in f.name))
+        rng, pages = random.Random(f"{SEED}{name}"), list(range(len(src) // 10, 9 * len(src) // 10))
+        rng.shuffle(pages)
+        unread = not any(src[i].get_text().strip() for i in pages[:20])  # no text to tell the pages with moves by
+        some = [i + 1 for i in pages[:200]
+                if unread or len(re.findall("[a-h][1-8]", src[i].get_text())) >= 15][:PER_GOLD]
+        told = GOLD / f"{name}.json"
+        if not told.exists():
+            told.write_text(json.dumps({"pdf": part, "lang": lang, "sealed": [rng.choice(some)],
+                                        "pages": {str(p): "" for p in sorted(some)}}, ensure_ascii=False, indent=1),
+                            encoding="utf-8")
+        for p in some:
+            src[p - 1].get_pixmap(dpi=200).save(GOLD / f"{name}_p{p}.png")
+        print(name, sorted(some), flush=True)
+
+
 def gold(label: str) -> None:
     """Real scans against bench/data/local/ocr/<name>.json: {"pdf": "<part of the file's name>", "lang": "en",
     "pages": {"<page, 1-based>": "<its moves, numbers and signs, in the page's order>"}, "sealed": [<pages kept for the
@@ -240,7 +270,10 @@ def gold(label: str) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     for f in files:
         told = json.loads(f.read_text(encoding="utf-8"))
-        pages = [p for p in told["pages"] if int(p) not in told.get("sealed", [])]
+        pages = [p for p, text in told["pages"].items() if text and int(p) not in told.get("sealed", [])]
+        if not pages:
+            print(f"{f.stem}: not transcribed yet")
+            continue
         src = pymupdf.open(next(p for p in SCANS.glob("*.pdf") if told["pdf"] in p.name))
         drawn = pymupdf.open()
         for p in pages:
@@ -259,7 +292,7 @@ def gold(label: str) -> None:
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("what", choices=("draw", "read", "table", "strays", "gold"))
+    ap.add_argument("what", choices=("draw", "read", "table", "strays", "sheets", "gold"))
     ap.add_argument("--label", default="base")
     ap.add_argument("--against")
     ap.add_argument("--books", nargs="+")
@@ -269,6 +302,8 @@ def main() -> None:
     a = ap.parse_args()
     if a.what == "table":
         table(a.label, a.against)
+    elif a.what == "sheets":
+        sheets()
     elif a.what == "gold":
         gold(a.label)
     elif a.what == "strays":
