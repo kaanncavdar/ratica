@@ -433,16 +433,16 @@ def test_words_on_two_lines_are_not_one_move():
     assert glyph_ocr._split_moves(words, {}) == []
 
 
-def test_ratica_fonts_says_whether_the_figurines_of_scans_can_be_read(tmp_path, monkeypatch, capsys):
+def test_ratica_doctor_says_whether_the_figurines_of_scans_can_be_read(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("RATICA_HOME", str(tmp_path))
     monkeypatch.setattr(textocr, "find_tesseract", lambda: "tesseract")
-    cli.main(["fonts"])
+    cli.main(["doctor"])
     assert "no glyph model at" in capsys.readouterr().out
     model, meta = glyph_ocr.model_paths()
     model.parent.mkdir(parents=True)
     model.write_bytes(b"weights")
     meta.write_text("{}", encoding="utf-8")
-    cli.main(["fonts"])
+    cli.main(["doctor"])
     assert f"Their figurines are read with {model}" in capsys.readouterr().out
 
 

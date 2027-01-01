@@ -80,7 +80,7 @@ def installed_languages(exe) -> set[str]:
 def unread_pages(doc) -> list[int]:
     """The scanned pages (0-based) that have no text at all, when they make the book a scan: none for a book
     with a scanned cover or a photograph over a page or two."""
-    pages = [i for i, page in enumerate(doc) if scanned.is_scanned(page) and not scanned.has_text(page)]
+    pages = textless_scans(doc)
     enough = len(pages) >= MIN_PAGES or len(pages) == doc.page_count
     return pages if enough and len(pages) >= MIN_SHARE * doc.page_count else []
 
@@ -293,10 +293,19 @@ def _cached_language(path: Path) -> str | None:
         return None
 
 
-def searchable(pdf, source: str | None = None, on_progress=None, should_stop=None, exe=None) -> Path | None:
+def textless_scans(doc) -> list[int]:
+    """The scanned pages (0-based) that have no text at all, be they many or few."""
+    return [i for i, page in enumerate(doc) if scanned.is_scanned(page) and not scanned.has_text(page)]
+
+
+def searchable(pdf, source: str | None = None, on_progress=None, should_stop=None, exe=None,
+               only: list[int] | None = None, out: Path | None = None) -> Path | None:
     """Read the scanned pages of ``pdf`` that have no text with Tesseract, and write the copy with their text
     layer (see ``cache_path``). Returns its path; None when there is nothing to read, Tesseract is missing or
-    ``should_stop`` said so."""
+    ``should_stop`` said so. ``only`` (0-based pages) makes a copy of those pages alone, written to ``out``: it is
+    not the book's, and is not kept for its translation."""
+    if (only is None) != (out is None):
+        raise ValueError("a copy of some pages needs a place of its own")
     pdf = Path(pdf)
     exe = exe or find_tesseract()
     if exe is None:
@@ -305,7 +314,9 @@ def searchable(pdf, source: str | None = None, on_progress=None, should_stop=Non
     if not installed:
         return None
     with pymupdf.open(pdf) as doc:
-        pages = unread_pages(doc)
+        if only is not None:
+            doc.select(only)
+        pages = unread_pages(doc) if only is None else textless_scans(doc)
         if not pages:
             return None
         lang = choose_language(exe, doc, pages, installed, source)
@@ -316,7 +327,7 @@ def searchable(pdf, source: str | None = None, on_progress=None, should_stop=Non
         _lay_over(doc, pages, layers)
         info = {"unidade": "pt", "ocr": "tesseract", "lingua": lang, "lidas": pages, "figurinhas": figurines,
                 "glifos": glyphs, "paginas": _boxes(pages, boards)}
-        return _saved_copy(doc, pdf, info)
+        return _saved_copy(doc, out or cache_path(pdf), info)
 
 
 def _lay_over(doc, pages: list[int], layers: dict[int, bytes]) -> None:
@@ -340,22 +351,26 @@ def _read_pages(exe, doc, pages: list[int], lang: str, on_progress, should_stop)
     workers = max(1, min(len(pages), (os.cpu_count() or 2) // 2))
     with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(workers) as pool:
         futures = {}
-        for i in pages:  # pymupdf draws the pages here, one at a time; Tesseract reads them side by side
-            if _stopped(pool, should_stop):
-                return None
-            boards[i] = board_regions(doc[i])
-            _page_image(doc[i], boards[i], Path(tmp) / f"p{i}.png")
-            futures[i] = pool.submit(_tesseract_page, exe, tmp, lang, i)
-        for n, i in enumerate(pages, start=1):
-            if _stopped(pool, should_stop):
-                return None
-            layers[i], hocr = futures[i].result()
-            if glyphs is not None:  # the figurines Tesseract cannot read, from ChessVisionOFF's glyph model
-                layers[i], changed = glyph_ocr.fix_figurines(layers[i], hocr, _png_gray(Path(tmp) / f"p{i}.png"),
-                                                             glyphs)
-                figurines += changed
-            if on_progress:
-                on_progress(n, len(pages))
+        try:
+            for i in pages:  # pymupdf draws the pages here, one at a time; Tesseract reads them side by side
+                if _stopped(pool, should_stop):
+                    return None
+                boards[i] = board_regions(doc[i])
+                _page_image(doc[i], boards[i], Path(tmp) / f"p{i}.png")
+                futures[i] = pool.submit(_tesseract_page, exe, tmp, lang, i)
+            for n, i in enumerate(pages, start=1):
+                if _stopped(pool, should_stop):
+                    return None
+                layers[i], hocr = futures[i].result()
+                if glyphs is not None:  # the figurines Tesseract cannot read, from ChessVisionOFF's glyph model
+                    layers[i], changed = glyph_ocr.fix_figurines(layers[i], hocr, _png_gray(Path(tmp) / f"p{i}.png"),
+                                                                 glyphs)
+                    figurines += changed
+                if on_progress:
+                    on_progress(n, len(pages))
+        except BaseException:  # Ctrl+C, or a page Tesseract failed on: the pages not begun yet are left
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
     return layers, boards, glyphs is not None, figurines
 
 
@@ -375,12 +390,11 @@ def _tesseract_page(exe, tmp: str, lang: str, i: int) -> tuple[bytes, str]:
     return base.with_suffix(".pdf").read_bytes(), base.with_suffix(".hocr").read_text(encoding="utf-8")
 
 
-def _saved_copy(doc, pdf: Path, info: dict) -> Path:
-    """``doc`` saved as the copy of ``pdf`` (``cache_path``), with what Ratica read in it (``info``)."""
+def _saved_copy(doc, out: Path, info: dict) -> Path:
+    """``doc`` saved as ``out``, with what Ratica read in it (``info``)."""
     if scanned.RATICA_DIAGRAMS in doc.embfile_names():
         doc.embfile_del(scanned.RATICA_DIAGRAMS)
     doc.embfile_add(scanned.RATICA_DIAGRAMS, json.dumps(info).encode("utf-8"))
-    out = cache_path(pdf)
     out.parent.mkdir(parents=True, exist_ok=True)
     part = out.with_suffix(".part")
     doc.save(part, garbage=3, deflate=True)
