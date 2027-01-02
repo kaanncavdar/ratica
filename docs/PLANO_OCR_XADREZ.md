@@ -440,7 +440,11 @@ livros, 56 páginas digitais desenhadas como scan (4 densas e 4 por sorteio de c
   fechadas não entraram na regra, mas já foram lidos; um próximo teste final pede livros novos.
 - O número para livro novo de figurina, em scan real, é o das folhas fechadas: 95,8%, abaixo dos 97,6% das abertas.
   *Vishy* segue o pior (26/35), sem mudança.
+- Nas folhas fechadas os sinais de avaliação seguem fracos: 49 → 50 de 68, contra 89 de 99 nas abertas.
 - O gabarito foi transcrito pelo Claude olhando as imagens, não por uma pessoa.
+- **Conferência**: outra sessão recontou a tabela a partir das leituras salvas, sem reler os livros, e chegou aos mesmos
+  números. O README traz o resultado das folhas fechadas e os créditos citam o ChessVisionOFF. O que está instalado e o que
+  falta é dito por `ratica doctor`; `ratica fonts` segue listando só as fontes de diagrama.
 
 ## 6. Trilha à parte: partida em colunas
 
