@@ -1,0 +1,164 @@
+source,target
+partida (una jugada entre dos jugadores),partida
+"las blancas, el blanco (el jugador)","as brancas (never ""o Branco"")"
+"las negras, el negro (el jugador)","as pretas (never ""o Negro"")"
+dama,dama
+torre,torre
+alfil,bispo
+caballo,cavalo
+peón,peão
+pieza menor,peça menor
+pieza mayor,peça pesada
+pareja de alfiles,par de bispos
+casilla,casa
+jaque,xeque
+clavada,cravada
+clavar,cravar
+horquilla,garfo
+ataque doble,ataque duplo
+enfilada,espeto
+rayos X,raio X
+ataque a la descubierta,ataque descoberto
+jaque a la descubierta,xeque descoberto
+jaque doble,xeque duplo
+"jaque perpetuo, jaque continuo, perpetuo","xeque perpétuo (never ""xeque contínuo"")"
+batería,bateria
+desviación,desvio
+atracción,atração
+interferencia,interferência
+pieza sobrecargada,peça sobrecarregada
+desesperado,desesperado
+la calidad (torre por pieza menor),a qualidade
+ganar la calidad,ganhar a qualidade
+sacrificio de calidad,sacrifício de qualidade
+cambiar piezas,trocar peças
+peón pasado,peão passado
+peón aislado,peão isolado
+peones doblados,peões dobrados
+peón retrasado,peão atrasado
+cadena de peones,cadeia de peões
+puesto avanzado,posto avançado
+casilla débil,casa fraca
+columna,coluna
+columna abierta,coluna aberta
+columna semiabierta,coluna semiaberta
+fila (horizontal),fileira
+"flanco de rey, flanco del rey",ala do rei
+"flanco de dama, flanco de la dama",ala da dama
+enrocar,rocar
+enroque,roque
+al paso,en passant
+coronación,promoção
+coronar,promover
+subpromoción,subpromoção
+ahogado (rey sin jugadas y sin jaque),afogamento
+jaque mate,mate (xeque-mate also; mate en 3 = mate em 3)
+zugzwang,zugzwang
+tiempo (una jugada),tempo
+apertura,abertura
+medio juego,meio-jogo
+final,final
+fianchetto,fianchetto
+gambito,gambito
+novedad,novidade
+iniciativa,iniciativa
+error grave,erro grave
+tablas,empate
+hacer tablas,empatar
+jugada,"lance (masculine: pocas jugadas = poucos lances; never ""jogada"" or ""movimento"")"
+"abandonar, rendirse (se rinde, se rindieron)","abandonar (abandona, abandonaram; never ""se render"", ""desistir"")"
+contrajuego,contrajogo
+y ganan (tras una línea de jugadas: 3.Db3 y ganan),e ganha
+y tablas (fin de una línea),e empate
+alfil de casillas blancas,bispo de casas claras
+alfil de casillas negras,bispo de casas escuras
+oposición,oposição
+oposición distante,oposição distante
+oposición a distancia,oposição distante
+casilla clave,casa-chave
+casillas clave,casas-chave
+casilla crítica,casa crítica
+casillas críticas,casas críticas
+triangulación,triangulação
+rodeo (el rey rodea al otro rey),flanqueamento
+rodear (al rey),flanquear (rodearlo = flanqueá-lo)
+igualar (equalise: never 'empatar'),igualar
+Gambito de Rey,Gambito do Rei
+Gambito de Dama,Gambito da Dama
+contragambito,contragambito
+Defensa Siciliana,Defesa Siciliana
+Defensa Francesa,Defesa Francesa
+Apertura Española,Abertura Espanhola
+Apertura Italiana,Abertura Italiana
+Defensa Berlinesa,Defesa Berlim
+Apertura Escocesa,Abertura Escocesa
+Defensa Holandesa,Defesa Holandesa
+Defensa India de Rey,Defesa Índia do Rei
+Defensa India de Dama,Defesa Índia da Dama
+Defensa Nimzoindia,Defesa Nimzo-Índia
+Defensa Eslava,Defesa Eslava
+Apertura Catalana,Abertura Catalã
+Apertura Inglesa,Abertura Inglesa
+Defensa Escandinava,Defesa Escandinava
+Sistema Londres,Sistema Londres
+Gambito Danés,Gambito Dinamarquês
+Defensa de los Dos Caballos,Defesa dos Dois Cavalos
+Apertura de los Cuatro Caballos,Abertura dos Quatro Cavalos
+Apertura Vienesa,Abertura Vienense
+Defensa Petrov (Defensa Rusa),Defesa Petrov (Defesa Russa)
+"casillas blancas, casillas negras","casas claras, casas escuras"
+variante,"variante (never ""variação"")"
+línea principal,linha principal
+línea secundaria,linha secundária
+"peón a, peón d4, peón de ""d4"" (un peón nombrado por su columna o casilla)","peão a, peão d4 (never ""peão de a"", ""peão de “d4”"")"
+"rey blanco, torre negra (de un bando)","rei das brancas, torre das pretas (never ""rei branco"")"
+flanco,"a ala, sua ala (feminine; never ""o ala"", ""seu ala"")"
+"juegan las blancas, mueven blancas",as brancas jogam
+"juegan las negras, mueven negras",as pretas jogam
+match (serie de partidas),match
+MI (Maestro Internacional),MI
+peones colgantes,peões pendentes
+ruptura de peones,ruptura
+estructura de peones,estrutura de peões
+ataque de minorías,ataque de minoria
+jugada intermedia,lance intermediário
+jugada tranquila,lance tranquilo
+ganadora (posición ganadora),"ganhadora, ganha (posição ganha; never ""vencedora"")"
+ronda (de un torneo),rodada
+Olimpiada (de ajedrez),"Olimpíada (never ""Campeonato Mundial"")"
+"ajedrecista, ajedrecístico","enxadrista, enxadrístico (never ""xadrezista"", ""xadrezístico"")"
+abandonó,abandonou
+transpone,transpõe
+equipo (de ajedrez),"equipe (never ""time"" or ""equipa"")"
+"juegan las blancas y ganan, juegan las blancas y hacen tablas","as brancas jogam e ganham, as brancas jogam e empatam"
+"alfil blanco, alfil negro (el alfil de las blancas, el de las negras)","bispo das brancas, bispo das pretas (never ""bispo de casas claras"" for these)"
+Cto (abreviatura de Campeonato),Campeonato
+cambio (de piezas),"troca (never ""mudança"")"
+por supuesto,"é claro, naturalmente"
+"Elo, ranking (de un jugador)","rating (never ""classificação"")"
+"tú, te, -te (al lector)","você (Brazilian Portuguese; never ""tu"", ""-te"", ""o teu"")"
+variante del cambio (Francesa del cambio),variante da troca (Francesa da troca)
+"enroque corto, enroque largo","roque pequeno, roque grande (never ""roque curto"", ""roque longo"")"
+"declinado, aceptado (en aperturas)","Recusado, Aceito (Gambito da Dama Recusado)"
+Ataque Indio de Rey,"Ataque Índio do Rei (not ""Defesa"")"
+Gambito Elefante,Gambito Elefante
+Apertura Orangután (Orangután),Abertura Orangotango (Orangotango)
+"estructura erizo, el erizo","estrutura Ouriço, o Ouriço"
+aperturas de flanco,"aberturas de flanco (never ""aberturas da ala"")"
+el punto h7 (una casilla),"a casa h7 (never ""o ponto"")"
+"diagonal blanca, diagonal negra","diagonal de casas claras, de casas escuras"
+alfiles de distinto color,"bispos de cores opostas (never ""par de bispos"")"
+"última fila, primera fila","última fileira, primeira fileira"
+"peón torre rey, peón torre dama","peão da torre do rei, peão da torre da dama"
+encerrar (al alfil),"encerrar (never ""cercar"")"
+entregar (una pieza: sacrificarla),"sacrificar, entregar"
+trebejos,peças
+la jugada del texto,"o lance do texto (never ""lance de texto"")"
+"planteamiento, planteo","esquema, abordagem"
+"Blancas:, Negras: (cabecera de partida)","Brancas:, Pretas: (without article)"
+op (en una línea de torneo: Virginia op 1997),Aberto (Virginia Aberto 1997)
+cuartos de final,quartas de final
+"entrenamiento, entrenar","treinamento, treinar (never ""treino"")"
+descargar (un archivo),"baixar (never ""descarregar"")"
+deportista,"atleta (never ""desportista"")"
+"lograr, aportar, plantear, en cambio, multitud de","conseguir, trazer, propor, por outro lado, uma infinidade de"

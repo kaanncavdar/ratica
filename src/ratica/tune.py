@@ -39,7 +39,6 @@ CALIBRATION = [
     "memory. Some languages ask the programmer to free memory by hand, while others use a garbage collector "
     "that finds and frees unused objects automatically.",
 ]
-CALIBRATION_WORDS = sum(len(p.split()) for p in CALIBRATION)
 SHORT = ["Learning objectives", "Chapter summary", "Exercises", "Key terms", "Check your understanding",
          "Further reading", "True or false?", "Try it yourself"]
 

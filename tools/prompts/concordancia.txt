@@ -1,0 +1,10 @@
+White and Black, as players, are feminine plural in Portuguese: as brancas jogam, as pretas estão melhor, elas têm, o rei das pretas. A move is masculine: o lance foi jogado.
+Examples:
+"White to move and win." = "As brancas jogam e ganham."
+"Black is better, and he has the bishop pair." = "As pretas estão melhor e têm o par de bispos."
+"Black's king is exposed." = "O rei das pretas está exposto."
+"The a-pawn was lost in this game." = "O peão a foi perdido nesta partida."
+"The endgame is drawn." = "O final está empatado."
+"White attacks on the kingside." = "As brancas atacam na ala do rei."
+"This move was played in another variation." = "Este lance foi jogado em outra variante."
+"Las negras están peor y su rey sigue en el centro." = "As pretas estão pior e o seu rei continua no centro."

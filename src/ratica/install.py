@@ -96,18 +96,39 @@ def download(url: str, dest, sha256: str, on_progress=None, should_stop=None) ->
     done = part.stat().st_size if part.exists() else 0
     headers = {"Range": f"bytes={done}-"} if done else {}
     with requests.get(url, headers=headers, stream=True, timeout=60) as r:
+        if r.status_code == 416 and done:  # nothing after the part: it is the whole file, or not this file at all
+            return _whole_part(url, dest, sha256, part, on_progress, should_stop)
         r.raise_for_status()
         if r.status_code == 200:  # server ignored the range: start over
             done = 0
-        total = done + int(r.headers.get("Content-Length", 0))
-        with open(part, "ab" if done else "wb") as f:
-            for chunk in r.iter_content(1 << 20):
-                if should_stop and should_stop():
-                    raise InterruptedError("download stopped")
-                f.write(chunk)
-                done += len(chunk)
-                if on_progress:
-                    on_progress(done, total)
+        _save_body(r, part, done, on_progress, should_stop)
+    return _move_verified(part, dest, sha256)
+
+
+def _whole_part(url: str, dest: Path, sha256: str, part: Path, on_progress, should_stop) -> Path:
+    """The ``.part`` file the server has nothing to add to: ``dest`` when it verifies, else downloaded again."""
+    if _sha256(part) != sha256:
+        part.unlink()
+        return download(url, dest, sha256, on_progress, should_stop)
+    part.replace(dest)
+    return dest
+
+
+def _save_body(r, part: Path, done: int, on_progress, should_stop):
+    """Write the body of response ``r`` after the ``done`` bytes already in ``part`` (a new file when 0)."""
+    total = done + int(r.headers.get("Content-Length", 0))
+    with open(part, "ab" if done else "wb") as f:
+        for chunk in r.iter_content(1 << 20):
+            if should_stop and should_stop():
+                raise InterruptedError("download stopped")
+            f.write(chunk)
+            done += len(chunk)
+            if on_progress:
+                on_progress(done, total)
+
+
+def _move_verified(part: Path, dest: Path, sha256: str) -> Path:
+    """Move the finished ``part`` to ``dest``; ``ChecksumError`` (and no part left) when it is not the file."""
     if _sha256(part) != sha256:
         part.unlink()
         raise ChecksumError(f"{dest.name}: checksum mismatch, the download was corrupted")
@@ -149,6 +170,7 @@ def install_engine(system: str, backend: str, on_progress=None, should_stop=None
         raise RuntimeError("llama-server was not found in the downloaded engine")
     if system != "Windows":
         server.chmod(0o755)
+    shutil.rmtree(folder, ignore_errors=True)  # an engine that lost its server (to an antivirus, say)
     tmp.replace(folder)
     shutil.rmtree(downloads, ignore_errors=True)
     return find_server(folder)

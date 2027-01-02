@@ -1,4 +1,5 @@
 """The engine must never outlive Ratica: a stray llama-server keeps holding GPU memory."""
+import os
 import subprocess
 import sys
 import time
@@ -42,6 +43,27 @@ def test_the_engine_dies_when_ratica_is_killed():
             psutil.Process(child_pid).kill()
         except psutil.NoSuchProcess:
             pass
+
+
+def test_the_watchdog_stops_the_engine_once_ratica_is_gone():
+    """The guard macOS and Linux use (Windows closes a job object instead), run here in this process."""
+    ratica = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(1)"])
+    engine = subprocess.Popen(SLEEPER)
+    try:
+        lifeline.watchdog(ratica.pid, engine.pid, poll=0.1)
+        assert ratica.poll() is not None  # it waited for Ratica
+        assert _gone(engine.pid, seconds=5)
+    finally:
+        engine.kill()
+        ratica.kill()
+
+
+def test_the_watchdog_leaves_when_the_engine_ends_first():
+    engine = subprocess.Popen([sys.executable, "-c", "pass"])
+    engine.wait()
+    started = time.monotonic()
+    lifeline.watchdog(os.getpid(), engine.pid, poll=0.1)  # Ratica still running: nothing to wait for
+    assert time.monotonic() - started < 2
 
 
 def test_running_engines_are_stopped_on_exit():

@@ -1,0 +1,620 @@
+wrong,right
+peão de @casa@,peão @casa@
+peões de @casa@,peões @casa@
+peão de a,peão a
+peão de 'a',peão a
+peão 'a',peão a
+coluna 'a',coluna a
+peão de b,peão b
+peões de b,peões b
+peão passado de b,peão passado b
+peão de 'b',peão b
+peão 'b',peão b
+coluna 'b',coluna b
+peão de c,peão c
+peões de c,peões c
+peão passado de c,peão passado c
+peão de 'c',peão c
+peão 'c',peão c
+coluna 'c',coluna c
+peão de d,peão d
+peões de d,peões d
+peão passado de d,peão passado d
+peão de 'd',peão d
+peão 'd',peão d
+coluna 'd',coluna d
+peão de e,peão e
+peão de 'e',peão e
+peão 'e',peão e
+coluna 'e',coluna e
+peão de f,peão f
+peões de f,peões f
+peão passado de f,peão passado f
+peão de 'f',peão f
+peão 'f',peão f
+coluna 'f',coluna f
+peão de g,peão g
+peões de g,peões g
+peão passado de g,peão passado g
+peão de 'g',peão g
+peão 'g',peão g
+coluna 'g',coluna g
+peão de h,peão h
+peões de h,peões h
+peão passado de h,peão passado h
+peão de 'h',peão h
+peão 'h',peão h
+coluna 'h',coluna h
+no ala do rei,na ala do rei
+do ala do rei,da ala do rei
+o ala do rei,a ala do rei
+ao ala do rei,à ala do rei
+pelo ala do rei,pela ala do rei
+um ala do rei,uma ala do rei
+no ala da dama,na ala da dama
+do ala da dama,da ala da dama
+o ala da dama,a ala da dama
+ao ala da dama,à ala da dama
+pelo ala da dama,pela ala da dama
+um ala da dama,uma ala da dama
+casas brancas,casas claras
+casas pretas,casas escuras
+casas negras,casas escuras
+bispos opostos,bispos de cores opostas
+primeira coluna,primeira fileira
+primeiro rank,primeira fileira
+primeira rank,primeira fileira
+segunda coluna,segunda fileira
+segundo rank,segunda fileira
+segunda rank,segunda fileira
+terceira coluna,terceira fileira
+terceiro rank,terceira fileira
+terceira rank,terceira fileira
+quarta coluna,quarta fileira
+quarto rank,quarta fileira
+quarta rank,quarta fileira
+quinta coluna,quinta fileira
+quinto rank,quinta fileira
+quinta rank,quinta fileira
+sexta coluna,sexta fileira
+sexto rank,sexta fileira
+sexta rank,sexta fileira
+sétima coluna,sétima fileira
+sétimo rank,sétima fileira
+sétima rank,sétima fileira
+oitava coluna,oitava fileira
+oitavo rank,oitava fileira
+oitava rank,oitava fileira
+xeque-mate na casa de trás,mate na última fileira
+posição vitoriosa,posição ganha
+posição vencedora,posição ganha
+posição perdedora,posição perdida
+final vitorioso,final ganho
+partida vitoriosa,partida ganha
+completamente vitorioso,completamente ganho
+completamente vencedora,completamente ganha
+facilmente vitorioso,facilmente ganho
+simplesmente vitorioso,simplesmente ganho
+obviamente vencedora,obviamente ganha
+também é vitorioso,também ganha
+também é perdedor,também perde
+Também perde é,Também perde
+Também perder é,Também perde
+Também ganha é,Também ganha
+Também ganhando é,Também ganha
+Nenhuma melhor é,Não é melhor
+uma perda forçada,uma derrota forçada
+uma perda dolorosa,uma derrota dolorosa
+um pequeno plus,uma pequena vantagem
+um grande plus,uma grande vantagem
+um plus,uma vantagem
+pequeno plus,pequena vantagem
+quebra de peões,ruptura de peões
+tabelas de bases,tabelas de finais
+argumentavelmente,possivelmente
+discutivelmente,possivelmente
+arguably,possivelmente
+transponhe,transpõe
+posicionamente,posicionalmente
+esperaria-se,seria de esperar
+peças acessórios,peças acessórias
+budapest,Budapeste
+yerevan,Erevan
+ereván,Erevan
+erevã,Erevan
+moscú,Moscou
+moscova,Moscou
+moscová,Moscou
+groninga,Groningen
+warszawa,Varsóvia
+amsterdam,Amsterdã
+ámsterdam,Amsterdã
+rotterdam,Roterdã
+reikiavik,Reykjavik
+reykiavik,Reykjavik
+sevilla,Sevilha
+vienna,Viena
+wien,Viena
+istanbul,Istambul
+estambul,Istambul
+dresde,Dresden
+torino,Turim
+turín,Turim
+turin,Turim
+antwerpen,Antuérpia
+muenchen,Munique
+münchen,Munique
+munich,Munique
+leningrad,Leningrado
+tílburi,Tilburg
+mónaco,Mônaco
+monaco,Mônaco
+berlin,Berlim
+berlín,Berlim
+kobenhavn,Copenhague
+prague,Praga
+praha,Praga
+zaragoza,Saragoça
+shanghái,Xangai
+shanghai,Xangai
+zurich,Zurique
+zúrich,Zurique
+calcutta,Calcutá
+niza,Nice
+bucharest,Bucareste
+bucarest,Bucareste
+belgrade,Belgrado
+beograd,Belgrado
+filadelfia,Filadélfia
+geneva,Genebra
+stockholm,Estocolmo
+bruselas,Bruxelas
+venecia,Veneza
+salónica,Salônica
+varsovia,Varsóvia
+yugoslavia,Iugoslávia
+jugoslávia,Iugoslávia
+rusia,Rússia
+polonia,Polônia
+grecia,Grécia
+jugoslavo,iugoslavo
+jugoslávio,iugoslavo
+tampoco,tampouco
+tampou,tampouco
+falla,falha
+fallava,falhava
+fallam,falham
+señalar,assinalar
+bayoneta,baioneta
+ronda,rodada
+clavado,cravado
+clavada,cravada
+difilmente,dificilmente
+difícilmente,dificilmente
+ventagem,vantagem
+dúvidoso,duvidoso
+dudoso,duvidoso
+dudosa,duvidosa
+malo,ruim
+trámite,trâmite
+facto,fato
+acto,ato
+paradójico,paradoxal
+paradójica,paradoxal
+magníficamente,magnificamente
+enérgicamente,energicamente
+ingeniosa,engenhosa
+propia,própria
+propias,próprias
+inactivas,inativas
+después,depois
+quizá,talvez
+abstem-se,abstêm-se
+obsérve-se,observe-se
+amenazando,ameaçando
+ligera,leve
+ligeramente,ligeiramente
+maioritariamente,majoritariamente
+profilaxis,profilaxia
+indeteníveis,imparáveis
+envidiável,invejável
+veamos,vejamos
+obliga,obriga
+semiforzado,semiforçado
+enxadristico,enxadrístico
+resoluída,resolvida
+abrumadora,esmagadora
+bando,lado
+variação,variante
+variações,variantes
+Saint-Malo,Saint-Malo
+Saint Malo,Saint Malo
+St. Malo,St. Malo
+St Malo,St Malo
+Moscovo,Moscou
+Novo na Chess,New in Chess
+Xadrez de Qualidade,Quality Chess
+peões do lado da dama,peões da ala da dama
+peões do lado do rei,peões da ala do rei
+peão do lado da dama,peão da ala da dama
+peão do lado do rei,peão da ala do rei
+partidas apertadas,partidas fechadas
+aberturas apertadas,aberturas fechadas
+abdicam,abandonam
+abdica,abandona
+Torneio Candidatos,Torneio de Candidatos
+Partida # ,Partida nº 
+Partida #,Partida nº
+brancas desistiram,brancas abandonaram
+pretas desistiram,pretas abandonaram
+são mated,levam mate
+serem mated,levarem mate
+Beijing,Pequim
+ligeiro plus,ligeira vantagem
+jogam e xeque-mate em,jogam e dão xeque-mate em
+jogam e mate em,jogam e dão mate em
+Soluções aos Problemas,Soluções dos Problemas
+Abandonar.,Abandona.
+fracamente melhor,ligeiramente melhor
+perde no local,perde na hora
+perdem no local,perdem na hora
+ReYKjavik,Reykjavik
+um claro plus,uma clara vantagem
+um pequeno mais,uma pequena vantagem
+um claro mais,uma clara vantagem
+Campeonato de Equipes,Campeonato por Equipes
+é simplesmente enfrentado por,é simplesmente respondido por
+Xeque moderno,Verificação moderna
+xeques modernos,verificações modernas
+as brancas para jogar e dar xeque-mate em,As brancas jogam e dão xeque-mate em
+as brancas e mate em,As brancas jogam e dão xeque-mate em
+Ostend ,Ostende 
+"Ostend,","Ostende,"
+Warsaw,Varsóvia
+Antwerp,Antuérpia
+Yugoslavo,Iugoslavo
+Yugoslávia,Iugoslávia
+o texto lance,o lance do texto
+disgustado,desgostoso
+dá ao preto,dá às pretas
+dá a pretas,dá às pretas
+permite a as brancas,permite às brancas
+permite a as pretas,permite às pretas
+dá a as brancas,dá às brancas
+dá a as pretas,dá às pretas
+Rostov on Don,Rostov do Don
+Basel,Basileia
+é sobre par,está aproximadamente igual
+jogam e dão mate em,jogam e dão xeque-mate em
+Nürnberg,Nuremberg
+Xeques em dois,Mates em dois
+Xeques em três,Mates em três
+Xeques em quatro,Mates em quatro
+Xeques em cinco,Mates em cinco
+Xeques-mate em dois,Mates em dois
+Xeques-mate em três,Mates em três
+Xeques-mate em quatro,Mates em quatro
+Xeques-mate em cinco,Mates em cinco
+xeque-mates em,mates em
+", xeque-mate em dois, nº",", mates em dois, nº"
+", xeque-mate em três, nº",", mates em três, nº"
+", xeque-mate em quatro, nº",", mates em quatro, nº"
+", mate em dois, nº",", mates em dois, nº"
+", mate em três, nº",", mates em três, nº"
+", mate em quatro, nº",", mates em quatro, nº"
+As brancas dão mate em,As brancas dão xeque-mate em
+no lado da dama,na ala da dama
+no lado do rei,na ala do rei
+do lado da dama,da ala da dama
+do lado do rei,da ala do rei
+ao preto,às pretas
+vantagem claro,vantagem clara
+disgustadas,desgostosas
+disgustados,desgostosos
+Geneve,Genebra
+Muenster,Münster
+renunciaram,abandonaram
+Luzern,Lucerna
+disgustada,desgostosa
+Variação das Trocas,Variante das Trocas
+Variação da Qualidade,Variante das Trocas
+Variante da Qualidade,Variante das Trocas
+Ruy López de Qualidade,Ruy López da Troca
+Ruy Lopez de Qualidade,Ruy Lopez da Troca
+xadrezístico,enxadrístico
+xadrezística,enxadrística
+ajedrecístico,enxadrístico
+ajedrecística,enxadrística
+enroque largo,roque grande
+enroque corto,roque pequeno
+Neste apartado,Nesta seção
+Orangután,Orangotango
+Orangutã,Orangotango
+maraña,emaranhado
+plantilhas,modelos
+ilusionado,entusiasmado
+Variação Nimzowitch,Variante Nimzowitsch
+Variação Nimzowitsch,Variante Nimzowitsch
+Teheran,Teerã
+St Petersburg,São Petersburgo
+St. Petersburg,São Petersburgo
+Moscow,Moscou
+Hanoi,Hanói
+plus posicional,vantagem posicional
+Siciliano Fechado,Siciliana Fechada
+lata de vermes,vespeiro
+Anti-Sicilianos,Anti-Sicilianas
+Intencionado encontrar,Pretendendo responder a
+Homem Preso,Peça Presa
+xeque aberto,xeque descoberto
+a céu fechado,às cegas
+premiada pelo Brilho,premiada com o prêmio de beleza
+Xadrez Brilliants,Chess Brilliants
+jogo de probabilidades,partida com vantagem
+Papéis de Westminster,Westminster Papers
+Clube de Xadrez Vienense,Clube de Xadrez de Viena
+Revista Internacional de Xadrez,International Chess Magazine
+amadores consultores,amadores em consulta
+Prêmio de Brilhantismo,Prêmio de Beleza
+Contragambito Grego,Contragambito de Greco
+(consultoria),(em consulta)
+Defesa Índia Bogo,Defesa Bogo-Índia
+serão mated,levarão mate
+Velhas Índias,Índia Antiga
+Nuremberga,Nuremberg
+Dobro Fianqueto,Duplo Fianqueto
+completamente ganhando,com posição completamente ganha
+completamente vencedoras,com posição completamente ganha
+pequeno puxão,pequena vantagem
+diagonal suave,diagonal fraca
+quadrados de fuga,casas de fuga
+quadrado de fuga,casa de fuga
+staticamente,estaticamente
+entre uma pedra e um lugar difícil,entre a cruz e a espada
+jogos de velocidade,partidas rápidas
+minha rating,meu rating
+meios-lances,semilances
+meio-lance,semilance
+gerenciamento de tempo,gestão do tempo
+gerenciamento do tempo,gestão do tempo
+Mundial Aberto,World Open
+Xadrez de Esperança,Xadrez da Esperança
+Xadrez Hope,Xadrez da Esperança
+Esperança no Xadrez,Xadrez da Esperança
+folha de pontuação,planilha
+folhas de pontuação,planilhas
+súmula,planilha
+súmulas,planilhas
+Esperança de Xadrez,Xadrez da Esperança
+Pawn Power em Xadrez,Pawn Power in Chess
+mágicamente,magicamente
+módulos,motores
+módulo,motor
+Treinamento de Xadrez Killer,Killer Chess Training
+Método no Xadrez,Method in Chess
+jogo de galinha-galinha,jogo da galinha
+acampamento preto,campo das pretas
+acampamento branco,campo das brancas
+acampamento das pretas,campo das pretas
+acampamento das brancas,campo das brancas
+Rocorcar,Rocar
+tática fofa,tática bonita
+nomeadamente,a saber
+estávelmente,estavelmente
+transponem,transpõem
+jogadores de correspondência,jogadores por correspondência
+devessemos,deveríamos
+tenível,sustentável
+Gothenburg,Gotemburgo
+Copenhagen,Copenhague
+latvio,letão
+Thessaloniki,Salônica
+xeque-mate do peão de trás,mate na última fileira
+Tessalônica,Salônica
+entrelance,lance intermediário
+erro perdedor,erro decisivo
+peões pendurados,peões pendentes
+Leninguado,Leningrado
+em ordem para,a fim de
+abstenendo-se,abstendo-se
+peão a mais sólido,sólido peão a mais
+Exertar,Exercer
+excelentesmente,excelentemente
+jogadores brancos,jogadores de brancas
+jogadores pretos,jogadores de pretas
+motivo principiológico,motivo de princípio
+Dos Irmãs,Dos Hermanas
+Arguivelmente,Possivelmente
+New Delhi,Nova Délhi
+centrais pendurados,centrais pendentes
+Tire seu tempo,Não tenha pressa
+Abertura Italiana,Partida Italiana
+linhas laterais,linhas secundárias
+transiciona,transpõe
+super-grande mestre,supergrande mestre
+ordenamento de lances,ordem de lances
+provilegio,profilaxia
+Defesa Central Contra,Defesa Escandinava
+Defesa Contra-Central,Defesa Escandinava
+sessagésimo,sexagésimo
+dezessétimo,décimo sétimo
+Petrograd,Petrogrado
+Wilna,Vilna
+Prag,Praga
+Gambito Contra de Falkbeer,Contragambito Falkbeer
+Jogo de Ópera,Partida da Ópera
+fecha a pontuação,fecha o registro da partida
+a pontuação principal,o registro principal da partida
+Campeonato Internacional de Cabo,Match Internacional por Cabo
+Partida de Confronto,Partida de match
+Gambito do Rei e Bispo,Gambito do Bispo do Rei
+Cable Match Internacional,Match Internacional por Cabo
+manobras silenciosas,manobras tranquilas
+Abertura com Peão da Dama,Abertura do Peão da Dama
+Gambito Central,Gambito do Centro
+Gambito de Bispo,Gambito do Bispo
+Marshall Cegado,Marshall às cegas
+versão interativa deste jogo,versão interativa desta partida
+torneio de dupla rodada,torneio de dois turnos
+bispo de facas duplas,bispo de dois gumes
+casa fraca de casas claras,casa clara fraca
+casa fraca de casas escuras,casa escura fraca
+o self-mate,o automate
+Defesa Indiana Bogo,Defesa Bogo-Índia
+Ataque Índia do Rei,Ataque Índio do Rei
+Defesa Indiana Antiga,Defesa Índia Antiga
+Defesa Indiana do Rei,Defesa Índia do Rei
+Copa Rilton,Rilton Cup
+anticlimax,anticlímax
+Hedgehog,Ouriço
+Cogumelo,Ouriço
+dificuldade de tempo,apuros de tempo
+tempo de dificuldade,apuros de tempo
+Bogo-Indiana,Bogo-Índia
+Lausanne,Lausana
+A pontuação da partida,O registro da partida
+lance silencioso,lance tranquilo
+Ranger solitário,lobo solitário
+Eslava de Qualidade,Eslava da Troca
+Defesa Eslava de qualidade,Eslava da Troca
+variação de qualidade,variante da Troca
+sob pressão de tempo,em apuros de tempo
+misevaloração,avaliação errada
+roqueiro longo,roque grande
+rocar longo,fazer o roque grande
+Abertura do Pássaro,Abertura Bird
+tabela base,tablebase
+Poções de Xadrez,Venenos do Xadrez
+boogieman,bicho-papão
+preparação doméstica,preparação caseira
+Ataque da Torre,Ataque Torre
+anomaliasmente,anomalamente
+Rubinstein Francesa,Francesa Rubinstein
+remoção da guarda,remoção do defensor
+mate de despejo,mate na última fileira
+Finais de Torre Teóricos,Theoretical Rook Endgames
+peão extra,peão a mais
+posições de facas correntes,posições de dois gumes
+Repertórios de Vida,Lifetime Repertoires
+Repertório de Grandes Mestres,Grandmaster Repertoire
+qualidade de cavalos,troca de cavalos
+qualidade de torres,troca de torres
+qualidade de damas,troca de damas
+qualidade de bispos,troca de bispos
+Gambito Índio do Rei,Defesa Índia do Rei
+transponhou,transpôs
+transponharam,transpuseram
+se rendem,abandonam
+se renderam,abandonaram
+se rendeu,abandonou
+a cego,às cegas
+Variação de Troca,Variante da Troca
+Variação da Troca,Variante da Troca
+analisámos,analisamos
+Gambito Vaganiano,Gambito Vaganian
+seriam mated,levariam mate
+serem dadas xeque-mate,levarem mate
+serem dados xeque-mate,levarem mate
+sendo mated,levando mate
+madeira suficiente,material suficiente
+Apenas lance,Único lance
+European Club Cup,Copa Europeia de Clubes
+Eslava com qualidade,Eslava da Troca
+de facas correntes,de dois gumes
+madeira no fogo,lenha na fogueira
+dispositivo típico,recurso típico
+luta de facas e morango,luta de dois gumes
+vantagem vencedora,vantagem ganhadora
+splendidamente,esplendidamente
+prêmios de brilhantismo,prêmios de beleza
+linha de vida,tábua de salvação
+é bem recebido por,é bem respondido por
+são bem recebidos por,são bem respondidos por
+parryar,aparar
+norma IM,norma de MI
+final de jogo de torre,final de torres
+Reiquiavique,Reykjavik
+Erizinho,Ouriço
+Fianqueto Duplo,Duplo Fianqueto
+ordem dos lances,ordem de lances
+Tempo usado,Tempo gasto
+Contra-Gambito do Centro,Defesa Escandinava
+Gambito do Contra-Centro,Defesa Escandinava
+xeque contínuo,xeque perpétuo
+xeques contínuos,xeques perpétuos
+Classificado pela FIDE,Rating FIDE
+Avaliado pela FIDE,Rating FIDE
+por supuesto,é claro
+peão de “@casa@”,peão @casa@
+"peão de ""@casa@""",peão @casa@
+peões de “@casa@”,peões @casa@
+no evento de um,no caso de um
+no evento de uma,no caso de uma
+abdica de,abdica de
+abdica do,abdica do
+abdica da,abdica da
+abdica dos,abdica dos
+abdica das,abdica das
+abdicam de,abdicam de
+abdicam do,abdicam do
+abdicam da,abdicam da
+abdicam dos,abdicam dos
+abdicam das,abdicam das
+brancas desistiram de,brancas desistiram de
+brancas desistiram do,brancas desistiram do
+brancas desistiram da,brancas desistiram da
+brancas desistiram dos,brancas desistiram dos
+brancas desistiram das,brancas desistiram das
+pretas desistiram de,pretas desistiram de
+pretas desistiram do,pretas desistiram do
+pretas desistiram da,pretas desistiram da
+pretas desistiram dos,pretas desistiram dos
+pretas desistiram das,pretas desistiram das
+renunciaram a,renunciaram a
+renunciaram ao,renunciaram ao
+renunciaram à,renunciaram à
+renunciaram aos,renunciaram aos
+renunciaram às,renunciaram às
+primeira coluna aberta,primeira coluna aberta
+segunda coluna aberta,segunda coluna aberta
+terceira coluna aberta,terceira coluna aberta
+uma primeira coluna,uma primeira coluna
+uma segunda coluna,uma segunda coluna
+uma terceira coluna,uma terceira coluna
+peões de a,peões a
+peão passado de a,peão passado a
+peões de e,peões e
+peão passado de e,peão passado e
+peão de a ala,peão da ala
+peão de a dama,peão da dama
+peão de a torre,peão da torre
+peão de a cadeia,peão da cadeia
+peão de a coluna,peão da coluna
+peão de a estrutura,peão da estrutura
+peões de a ala,peões da ala
+peões de a dama,peões da dama
+peões de a torre,peões da torre
+peões de a cadeia,peões da cadeia
+peões de a coluna,peões da coluna
+peões de a estrutura,peões da estrutura
+peão passado de a ala,peão passado da ala
+peão passado de a dama,peão passado da dama
+peão passado de a torre,peão passado da torre
+peão passado de a cadeia,peão passado da cadeia
+peão passado de a coluna,peão passado da coluna
+peão passado de a estrutura,peão passado da estrutura
+se rendeu a,se rendeu a
+se rendeu à,se rendeu à
+se rendeu ao,se rendeu ao
+se rendeu aos,se rendeu aos
+se rendeu às,se rendeu às
+se renderam a,se renderam a
+se renderam à,se renderam à
+se renderam ao,se renderam ao
+se renderam aos,se renderam aos
+se renderam às,se renderam às
+se rendem a,se rendem a
+se rendem à,se rendem à
+se rendem ao,se rendem ao
+se rendem aos,se rendem aos
+se rendem às,se rendem às

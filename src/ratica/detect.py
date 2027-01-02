@@ -7,19 +7,20 @@ letters only they use. The result is a suggestion; the user can always change it
 import re
 from collections import Counter
 
+# No word of one letter: a chess book is full of them ("a4", "O-O", the files), and its Portuguese is not.
 COMMON_WORDS = {
     "en": "the and of to in is that it for with as are this be on by from which",
     "tr": "ve bir bu da de ile için olarak gibi daha çok olan her ne ki veya",
     "az": "və bir bu da ilə üçün olan kimi daha çox isə",
     "de": "der die das und ist nicht mit den zu ein eine sie auf dem des im wird",
     "fr": "le la les et des est une que dans pour pas sur qui du au ce",
-    "es": "el la los las y de que en un una es por con para del se",
-    "it": "il la di che e un una per non con del della sono le gli nel nelle",
-    "pt": "o a os as e de que um uma para com não do da em no na é nas",
+    "es": "el la los las de que en un una es por con para del se",
+    "it": "il la di che un una per non con del della sono le gli nel nelle",
+    "pt": "os as de que um uma para com não do da em no na nas",
     "nl": "de het een en van is dat op te in niet zijn met voor die",
-    "pl": "i w na nie się że to z do jest jak od za co",
-    "ro": "și în de la cu nu este pe un o care din pentru mai",
-    "cs": "a v se na je že to s z do jako pro ale není",
+    "pl": "na nie się że to do jest jak od za co",
+    "ro": "și în de la cu nu este pe un care din pentru mai",
+    "cs": "se na je že to do jako pro ale není",
     "sv": "och att det som en är på för med av den inte till",
     "id": "yang dan di ini itu dengan untuk dari tidak ke pada adalah",
     "vi": "của và là có không những được trong một các người cho",
@@ -49,7 +50,7 @@ def _cyrillic(text: str) -> str:
 
 
 def _latin(text: str) -> str | None:
-    words = re.findall(r"[^\W\d_]+", text.lower())
+    words = re.findall(r"\b[^\W\d_]+\b", text.lower())  # whole: no "de" of "de5"
     counts = Counter(words)
     scores = {code: sum(counts[w] for w in common) for code, common in WORDS.items()}
     for code, letters in LETTERS.items():

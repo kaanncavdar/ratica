@@ -1,0 +1,167 @@
+source,target
+White (the player),as brancas
+Black (the player),as pretas
+queen,dama
+rook,torre
+bishop,bispo
+knight,cavalo
+pawn,peão
+minor piece,peça menor
+major piece,peça pesada
+bishop pair,par de bispos
+pin,cravada
+to pin,cravar
+fork,garfo
+skewer,espeto
+discovered attack,ataque descoberto
+discovered check,xeque descoberto
+check (on the king),xeque
+checks (on the king),xeques
+to give check,dar xeque
+double check,xeque duplo
+perpetual check,xeque perpétuo
+battery,bateria
+x-ray,raio X
+deflection,desvio
+decoy,atração
+interference,interferência
+overloaded piece,peça sobrecarregada
+desperado,desesperado
+the exchange (rook for a minor piece),a qualidade
+to win the exchange,ganhar a qualidade
+exchange sacrifice,sacrifício de qualidade
+to exchange pieces,trocar peças
+extra pawn,peão a mais
+a pawn up,com um peão a mais
+a pawn down,com um peão a menos
+extra piece,peça a mais
+passed pawn,peão passado
+isolated pawn,peão isolado
+doubled pawns,peões dobrados
+backward pawn,peão atrasado
+pawn chain,cadeia de peões
+outpost,posto avançado
+weak square,casa fraca
+file,coluna
+open file,coluna aberta
+half-open file,coluna semiaberta
+rank,fileira
+kingside,"ala do rei (never ""lado do rei"" or ""flanco do rei"")"
+queenside,"ala da dama (never ""lado da dama"" or ""flanco da dama"")"
+to castle,rocar
+castling,roque
+en passant,en passant
+promotion,promoção
+underpromotion,subpromoção
+stalemate,afogamento
+checkmate,mate (xeque-mate also; mate in 3 = mate em 3)
+zugzwang,zugzwang
+tempo,tempo
+opening,abertura
+middlegame,meio-jogo
+endgame,"final (never ""final de jogo"")"
+fianchetto,fianchetto
+gambit,gambito
+novelty,novidade
+initiative,iniciativa
+blunder,erro grave
+draw,empate
+move (in a game),"lance (never ""movimento"" or ""jogada"")"
+game (one played between two players),partida
+to resign,abandonar
+counterplay,contrajogo
+and wins (after a line of moves: 3.Qb3 and wins),e ganha
+and draws (after a line of moves: 3.Kb3 and draws),e empata
+light-squared bishop,bispo de casas claras
+dark-squared bishop,bispo de casas escuras
+opposition (of the kings),oposição
+distant opposition,oposição distante
+key square,casa-chave
+key squares,casas-chave
+triangulation,triangulação
+outflanking (the king going round the other king),flanqueamento
+to outflank,flanquear
+to equalize (reach an equal position),igualar
+King's Gambit,Gambito do Rei
+Queen's Gambit,Gambito da Dama
+countergambit,contragambito
+Sicilian Defence,Defesa Siciliana
+French Defence,Defesa Francesa
+Ruy Lopez (Spanish Opening),Ruy López (Abertura Espanhola)
+Italian Game,Abertura Italiana
+Berlin Defence,Defesa Berlim
+Scotch Game,Abertura Escocesa
+Dutch Defence,Defesa Holandesa
+King's Indian Defence,Defesa Índia do Rei
+Queen's Indian Defence,Defesa Índia da Dama
+Nimzo-Indian Defence,Defesa Nimzo-Índia
+Slav Defence,Defesa Eslava
+Catalan Opening,Abertura Catalã
+English Opening,Abertura Inglesa
+Scandinavian Defence,Defesa Escandinava
+London System,Sistema Londres
+Danish Gambit,Gambito Dinamarquês
+Two Knights Defence,Defesa dos Dois Cavalos
+"Two Knights (alone, without ""Defence"")",Dois Cavalos
+Four Knights Game,Abertura dos Quatro Cavalos
+"Four Knights (alone, without ""Game"")",Quatro Cavalos
+Vienna Game,Abertura Vienense
+Petroff Defence (Russian Defence),Defesa Petrov (Defesa Russa)
+"light squares, dark squares","casas claras, casas escuras"
+square (of the board),"casa (never ""quadrado"")"
+variation (a line of moves),"variante (never ""variação"")"
+main line,linha principal
+sideline,linha secundária
+"a-pawn, d4-pawn (a pawn named by its file or square)","peão a, peão d4 (never ""peão de a"", ""peão de d4"")"
+"White's king, Black's rook","rei das brancas, torre das pretas (never ""rei branco"", ""torre preta"")"
+"this game, the games (played between two players)","esta partida, as partidas (never ""jogo"")"
+match (a series of games),match
+"flank, wing, side (of the board)","a ala, sua ala (feminine; never ""o ala"", ""seu ala"")"
+"White to move, White to play",as brancas jogam
+"Black to move, Black to play",as pretas jogam
+IM (International Master),MI
+hanging pawns,peões pendentes
+pawn break,ruptura
+pawn structure,estrutura de peões
+minority attack,ataque de minoria
+"in-between move, zwischenzug",lance intermediário
+"quiet move, quiet manoeuvre","lance tranquilo, manobra tranquila (never ""silencioso"")"
+setup (of the pieces),esquema
+to meet (a move with another),responder a
+winning (a winning position),"ganha (posição ganha; never ""vencedora"")"
+camp (a side's position),campo
+transposes,transpõe
+resigned,abandonou
+"score (the written record of a game: ""the score of the game"")","registro da partida (but ""record score"", a points total = pontuação recorde)"
+finesse,sutileza
+"rating, rated (counting for rating)","rating, com rating (never ""classificação"", ""classificado"")"
+chess player,"enxadrista (never ""xadrezista"")"
+e.g.,por exemplo
+"and so on, &c.",etc.
+(diagram),(diagrama)
+Hint,Dica
+No. 5 (a number),nº 5
+"a numbered game: Game # 5, Game No. 5",Partida nº 5
+"QB, KB (old: Queen's Bishop, King's Bishop)","bispo da dama, bispo do rei"
+"QKt, KKt, Kt (old: Queen's Knight, King's Knight, Knight)","cavalo da dama, cavalo do rei, cavalo"
+"White to move and win, White to move and draw","as brancas jogam e ganham, as brancas jogam e empatam"
+"Black to move and win, Black to move and draw","as pretas jogam e ganham, as pretas jogam e empatam"
+"a rook ahead, an extra rook (more material)",uma torre a mais
+FIDE Rated (a field of a tournament notice),Rating FIDE
+back rank,"última fileira (never ""fileira de trás"")"
+"the text move (the move played in the game)","o lance do texto (never ""lance de texto"")"
+"by force (to win by force)","à força (never ""por força"")"
+"en prise (attacked and undefended)","en prise (never ""em xeque"" or ""em perigo"")"
+opposite-coloured bishops,"bispos de cores opostas (never ""par de bispos"")"
+"the point (the idea of a move: ""That's the point!"")","a ideia (""Essa é a ideia!""; never ""o ponto"")"
+"rapid, blitz (games)","partidas rápidas, blitz (feminine: ""(rápidas)"")"
+"with interest (to give back with interest)",com juros
+"cut off (a king cut off on a file or rank)","cortado (rei cortado na coluna; never ""isolado"")"
+curtains (the game is over),acabou
+"the Lucena position, the Philidor position","a posição de Lucena, a posição de Philidor"
+"in opening names, Indian (King's Indian Defence, King's Indian Attack, Old Indian)","Índia with Defesa, Índio with Ataque (Defesa Índia do Rei, Ataque Índio do Rei; never ""Indiana"", ""Indiano"")"
+"round (of a tournament)","rodada (never ""ronda"")"
+"White:, Black: (naming the players at the head of a game)","Brancas:, Pretas: (without article)"
+"in an event line, ch (championship: French ch, ch-URS)","Campeonato (Campeonato Francês, Campeonato da URSS)"
+"in an event line, tt or Team ch (team championship)",Campeonato por Equipes
+"in an event line, ol (Olympiad: Turin ol 2006)","Olimpíada (Turim, Olimpíada 2006)"

@@ -1,4 +1,4 @@
-from ratica.hardware import choose_backend, parse_list_devices, parse_nvidia_smi
+from ratica.hardware import choose_backend, parse_nvidia_smi
 
 
 def test_parse_nvidia_smi():
@@ -6,14 +6,16 @@ def test_parse_nvidia_smi():
     assert gpus == [{"name": "NVIDIA GeForce RTX 4060", "total_mib": 8188, "free_mib": 7400}]
 
 
+def test_a_card_that_does_not_tell_its_memory_is_still_found():
+    """Some cards answer "[N/A]" for their memory: reading it stopped setup with an error."""
+    gpus = parse_nvidia_smi("NVIDIA GH200 480GB, [N/A], [N/A]\nNVIDIA GeForce RTX 4060, 8188, [N/A]\n")
+    assert gpus == [{"name": "NVIDIA GH200 480GB", "total_mib": None, "free_mib": None},
+                    {"name": "NVIDIA GeForce RTX 4060", "total_mib": 8188, "free_mib": None}]
+    assert choose_backend("Windows", "AMD64", gpus) == "cuda"
+
+
 def test_parse_nvidia_smi_without_gpu():
     assert parse_nvidia_smi("") == []
-
-
-def test_parse_list_devices():
-    out = ("0.00.001.608 I srv  llama_server: initializing ...\nAvailable devices:\n"
-           "  Vulkan0: AMD Radeon RX 7600 (8176 MiB, 7900 MiB free)\n")
-    assert parse_list_devices(out) == [{"name": "AMD Radeon RX 7600", "total_mib": 8176, "free_mib": 7900}]
 
 
 def test_apple_silicon_uses_metal():

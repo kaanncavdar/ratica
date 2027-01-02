@@ -34,5 +34,11 @@ def test_the_language_of_a_text_is_detected(code):
     assert detect_language(SAMPLES[code] * 3) == code
 
 
+def test_the_squares_and_castling_of_a_chess_book_are_no_words():
+    """"a4", "e5" and "O-O" were read as the Portuguese "a", "e" and "o"."""
+    text = "White wins the pawn. 1.e4 e5 2.a4 a5 3.O-O O-O 4.e3 a6 5.a3 e6 Round 1 a e a e o o"
+    assert detect_language(text) == "en"
+
+
 def test_numbers_and_symbols_alone_give_no_answer():
     assert detect_language("12 + 34 = 46 ... 1.2 3.4") is None
